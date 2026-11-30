@@ -1,0 +1,99 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+
+export async function api(path, body) {
+  const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  let res;
+  try { res = await fetch(path, opt); }
+  catch { throw new Error('连不上 Parley 服务。请确认终端里的 python3 server.py 还在运行。'); }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.auth) signedOut();
+  if (!res.ok) throw new Error(data.error || `请求失败（${res.status}）`);
+  return data;
+}
+
+/* The session expired or another tab signed out: the app shows the sign-in page. */
+export function signedOut() { window.dispatchEvent(new Event('parley:signed-out')); }
+
+/* Forget every cached response (used when the signed-in user changes). */
+export function resetQueries() { cache.clear(); emit(); }
+
+/* ---------- tiny stale-while-revalidate cache: pages render instantly from cache, then refresh */
+
+const cache = new Map(); // key -> { data, error, loading, promise }
+const listeners = new Set();
+const emit = () => listeners.forEach(l => l());
+const entry = key => cache.get(key) || { data: undefined, error: null, loading: false };
+
+function load(key, fetcher) {
+  const cur = entry(key);
+  if (cur.promise) return cur.promise;
+  const promise = fetcher()
+    .then(data => { cache.set(key, { data, error: null, loading: false }); emit(); return data; })
+    .catch(error => { cache.set(key, { ...entry(key), error, loading: false, promise: null }); emit(); throw error; });
+  cache.set(key, { ...cur, loading: true, promise });
+  emit();
+  return promise;
+}
+
+export function useQuery(key, fetcher = () => api(key), { revalidate = true } = {}) {
+  const snapshot = useSyncExternalStore(cb => { listeners.add(cb); return () => listeners.delete(cb); }, () => cache.get(key));
+  const fetchRef = useRef(fetcher);
+  fetchRef.current = fetcher;
+  useEffect(() => {
+    if (!key) return;
+    const cur = cache.get(key);
+    if (!cur || (revalidate && !cur.loading)) load(key, () => fetchRef.current()).catch(() => {});
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reload = useCallback(() => load(key, () => fetchRef.current()), [key]);
+  const s = snapshot || { data: undefined, error: null, loading: !!key };
+  return { data: s.data, error: s.error, loading: s.loading, reload };
+}
+
+export function setQuery(key, data) {
+  cache.set(key, { data: typeof data === 'function' ? data(entry(key).data) : data, error: null, loading: false });
+  emit();
+}
+
+/* Mark cached responses stale so the next visit refetches; keeps current data on screen meanwhile. */
+export function invalidate(...prefixes) {
+  for (const key of [...cache.keys()]) {
+    if (prefixes.length === 0 || prefixes.some(p => key.startsWith(p))) {
+      const cur = cache.get(key);
+      if (cur && !cur.loading) cache.set(key, { ...cur, stale: true });
+      load(key, () => api(key)).catch(() => {});
+    }
+  }
+}
+
+/* Streams the partner's reply (server-sent events over a POST). */
+export async function streamSay(cid, text, onEvent) {
+  const res = await fetch(`/api/conversations/${cid}/say`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+  });
+  if (!res.ok) { const d = await res.json().catch(() => ({})); if (res.status === 401 && d.auth) signedOut(); throw new Error(d.error || '发送失败'); }
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const parts = buf.split('\n\n');
+    buf = parts.pop();
+    for (const part of parts) {
+      if (!part.startsWith('data:')) continue;
+      const ev = JSON.parse(part.slice(5));
+      if (ev.type === 'error') throw new Error(ev.message);
+      onEvent(ev);
+    }
+  }
+}
+
+/* Runs an async action with a pending flag. */
+export function useAction(fn) {
+  const [pending, setPending] = useState(false);
+  const run = useCallback(async (...args) => {
+    setPending(true);
+    try { return await fn(...args); } finally { setPending(false); }
+  }, [fn]);
+  return [run, pending];
+}
