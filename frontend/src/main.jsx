@@ -1,10 +1,10 @@
 import './styles.css';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Command } from 'cmdk';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import {
-  LuArrowRight, LuBookOpenCheck, LuChartColumn, LuCommand, LuHistory, LuLogOut, LuNotebookPen, LuRotateCcw, LuSearch, LuSettings, LuSun,
+  LuArrowRight, LuBookOpenCheck, LuChartColumn, LuCommand, LuGauge, LuHistory, LuLogOut, LuNotebookPen, LuRotateCcw, LuSearch, LuSettings, LuSun,
 } from 'react-icons/lu';
 import { api, useQuery, invalidate, resetQueries } from './lib/api.js';
 import { AuthCtx, useAuth } from './lib/auth.js';
@@ -20,22 +20,31 @@ import Review from './pages/Review.jsx';
 import Notebook from './pages/Notebook.jsx';
 import History from './pages/History.jsx';
 import Insights from './pages/Insights.jsx';
+import Usage from './pages/Usage.jsx';
 import Settings from './pages/Settings.jsx';
 import { Grammar, Topic, Drill } from './pages/Grammar.jsx';
 import Series from './pages/Series.jsx';
 
 import { SettingsCtx, useSettings } from './lib/settings.js';
+import { applyTheme, bootTheme } from './lib/theme.js';
+
+bootTheme();
 
 function SettingsProvider({ children }) {
   const { data, error, reload } = useQuery('/api/settings');
   const [local, setLocal] = useState(null);
+  const saveQueue = useRef(Promise.resolve());
   useEffect(() => { if (data) { setLocal(data); setVoiceSettings(data); } }, [data]);
+  useEffect(() => { if (local) applyTheme(local.theme || 'paper', local.theme_custom || null); }, [local?.theme, local?.theme_custom]);
   useEffect(() => { Voice.onError = msg => toast(msg, { tone: 'warn' }); }, []);
-  const save = useCallback(async patch => {
+  const save = useCallback(patch => {
     setLocal(s => { const n = { ...s, ...patch }; setVoiceSettings(n); return n; });
-    const out = await api('/api/settings', patch);
-    setLocal(out); setVoiceSettings(out);
-    return out;
+    const run = saveQueue.current.then(() => api('/api/settings', patch)).then(out => {
+      setLocal(out); setVoiceSettings(out);
+      return out;
+    });
+    saveQueue.current = run.catch(() => {});
+    return run;
   }, []);
   if (error) return <div className="boot"><p>{error.message}</p><button className="btn secondary" onClick={reload}>重试</button></div>;
   if (!local) return <div className="boot"><span className="boot-mark">Parley</span><Spinner /></div>;
@@ -70,6 +79,7 @@ const NAV = [
   { key: 'notebook', label: '笔记本', icon: LuNotebookPen },
   { key: 'history', label: '记录', icon: LuHistory },
   { key: 'insights', label: '进步', icon: LuChartColumn },
+  { key: 'usage', label: '用量', icon: LuGauge, phone: false }, // phones reach it from 进步 and ⌘K
 ];
 const isActive = (n, route) => n.key === route.name || n.also?.includes(route.name);
 
@@ -134,7 +144,7 @@ function MobileBars({ route, onPalette }) {
         </div>
       </header>
       <nav className="tabbar" aria-label="主导航">
-        {NAV.map(n => {
+        {NAV.filter(n => n.phone !== false).map(n => {
           const on = isActive(n, route);
           return (
             <a key={n.key} href={'#' + n.key} className={cx(on && 'active')} aria-current={on ? 'page' : undefined}>
@@ -208,6 +218,7 @@ function Router({ route }) {
     case 'notebook': return <Notebook />;
     case 'history': return <History />;
     case 'insights': return <Insights />;
+    case 'usage': return <Usage />;
     case 'settings': return <Settings tab={arg} />;
     case 'grammar': return arg === 'mix' ? <Drill key="mix" start="mix" /> : <Grammar />;
     case 'topic': return <Topic key={arg} topicKey={arg} />;
@@ -222,7 +233,7 @@ function Shell() {
   const mobile = useMobile();
   const { settings } = useSettings();
   const [palette, setPalette] = useState(false);
-  const [onboard, setOnboard] = useState(() => !settings.onboarded && (settings.provider === 'demo' || !Object.values(settings.profile || {}).some(Boolean)));
+  const [onboard, setOnboard] = useState(() => !settings.onboarded);
   const immersive = route.name === 'scene';
   useEffect(() => {
     const on = e => {

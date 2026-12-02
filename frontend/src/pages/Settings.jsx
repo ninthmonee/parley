@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { LuCheck, LuDownload, LuPlay } from 'react-icons/lu';
+import { LuCheck, LuDownload, LuPalette, LuPlay, LuWandSparkles } from 'react-icons/lu';
 import { api, invalidate } from '../lib/api.js';
 import { useSettings } from '../lib/settings.js';
 import { Voice } from '../lib/voice.js';
+import { THEME_MODES, THEME_PRESETS } from '../lib/theme.js';
 import { Button, LinkButton, PageHead, Segmented, Select, Spinner, Switch, Tabs, TextField, useToast } from '../ui.jsx';
 import { LEVELS } from './Onboarding.jsx';
 import { useAuth } from '../lib/auth.js';
 import { cx, go } from '../lib/util.jsx';
 
-const TABS = [['model', '模型'], ['voice', '语音'], ['practice', '练习'], ['me', '关于你'], ['data', '账户与数据']];
+const TABS = [['model', '模型'], ['voice', '语音'], ['appearance', '外观'], ['practice', '练习'], ['me', '关于你'], ['data', '账户与数据']];
 
 /* Text input that saves when it loses focus. */
 function AutoField({ name, value, onSave, ...rest }) {
@@ -41,6 +42,7 @@ export default function Settings({ tab }) {
         <motion.div key={cur} className="tab-panels" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.16, ease: 'easeOut' }}>
           {cur === 'model' && <ModelTab s={s} put={put} />}
           {cur === 'voice' && <VoiceTab s={s} put={put} />}
+          {cur === 'appearance' && <AppearanceTab s={s} put={put} />}
           {cur === 'practice' && <>
             <div className="settings-card">
               <h3>英语水平</h3>
@@ -64,7 +66,7 @@ export default function Settings({ tab }) {
             </div>
           </>}
           {cur === 'me' && <>
-            <div className="settings-card">
+            <div className="settings-card" data-tour="profile">
               <h3>关于你</h3>
               <p className="muted small">用来生成和你生活、工作相关的场景与题目。都可以不填。</p>
               <div className="form-grid">
@@ -86,7 +88,7 @@ export default function Settings({ tab }) {
             <div className="settings-card">
               <h3>首次引导</h3>
               <p className="muted small">重新走一遍接入模型和填写个人情况的引导。</p>
-              <Button onClick={async () => { await put({ onboarded: false }); location.reload(); }}>重新开始引导</Button>
+              <Button onClick={async () => { await put({ onboarded: false, onboarding_step: 0 }); location.reload(); }}>重新开始引导</Button>
             </div>
           </>}
         </motion.div>
@@ -111,7 +113,7 @@ function ModelTab({ s, put }) {
   };
   return (
     <>
-      <div className="settings-card">
+      <div className="settings-card" data-tour="model">
         <h3>对话与批改的模型</h3>
         <p className="muted small">支持所有兼容 OpenAI 接口的服务。对话和复盘可以用不同模型：对话用快的，复盘用强的。</p>
         <div className="form-grid">
@@ -137,8 +139,74 @@ function ModelTab({ s, put }) {
           <AutoField multiline rows={2} label="额外请求参数（JSON）" value={s.extra} onSave={v => put({ extra: v })}
             placeholder='例如 {"thinking": {"type": "disabled"}}' hint="会合并进每次请求，用于关闭思考模式、设置 max_tokens 等。" />
           <Switch checked={s.json_mode} onChange={v => put({ json_mode: v })} label="使用 JSON 输出模式" description="大多数服务支持。如果某个模型报错，可以关掉。" />
+          <div className="form-grid">
+            <AutoField type="number" min="0" step="0.01" label="输入单价（元 / 百万 token）" value={s.price_input}
+              onSave={v => put({ price_input: v })} placeholder="留空使用内置参考价" hint="用于统计页面计算费用" />
+            <AutoField type="number" min="0" step="0.01" label="输出单价（元 / 百万 token）" value={s.price_output}
+              onSave={v => put({ price_output: v })} placeholder="留空使用内置参考价" hint="自定义模型建议填写" />
+          </div>
         </details>
       )}
+    </>
+  );
+}
+
+function AppearanceTab({ s, put }) {
+  const toast = useToast();
+  const [prompt, setPrompt] = useState('');
+  const [busy, setBusy] = useState(false);
+  const current = s.theme || 'paper';
+  const custom = s.theme_custom || null;
+  const generate = async () => {
+    if (!prompt.trim()) return;
+    setBusy(true);
+    try {
+      const r = await api('/api/theme/generate', { prompt: prompt.trim() });
+      await put({ theme: 'custom', theme_custom: r.theme });
+      toast('主题已生成并应用');
+    } catch (e) { toast(e.message, { tone: 'warn' }); }
+    setBusy(false);
+  };
+  return (
+    <>
+      <div className="settings-card">
+        <h3><LuPalette aria-hidden="true" /> 外观主题</h3>
+        <p className="muted small">整个应用使用同一套主题，对话页不再固定为暗色。切换后立即生效。</p>
+        <div className="theme-grid">
+          {Object.entries(THEME_PRESETS).map(([key, t]) => (
+            <button key={key} type="button" className={cx('theme-card', current === key && 'on')} onClick={() => put({ theme: key })}>
+              <span className="theme-swatches">{t.colors.map(c => <i key={c} style={{ background: c }} />)}</span>
+              <strong>{t.label}</strong><small>{t.note}</small>
+            </button>
+          ))}
+          <button type="button" className={cx('theme-card', current === 'system' && 'on')} onClick={() => put({ theme: 'system' })}>
+            <span className="theme-swatches"><i style={{ background: '#F8F7F4' }} /><i style={{ background: '#121211' }} /></span>
+            <strong>跟随系统</strong><small>亮色 / 暗色自动切换</small>
+          </button>
+        </div>
+      </div>
+      <div className="settings-card">
+        <h3><LuWandSparkles aria-hidden="true" /> 让 AI 设计主题</h3>
+        <p className="muted small">描述你想要的氛围，AI 会生成一套受约束的颜色令牌，并自动检查正文对比度。</p>
+        <div className="row gap-sm wrap">
+          <TextField className="full" value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="例如：暖色复古杂志风，深绿强调色，适合晚上阅读" />
+          <Button variant="primary" loading={busy} onClick={generate} disabled={!prompt.trim()}>生成并应用</Button>
+          {current === 'custom' && custom?.name_zh && <span className="muted small">当前：{custom.name_zh}</span>}
+        </div>
+        {custom?.tokens && (
+          <div className="theme-preview" style={{ background: custom.tokens.paper, color: custom.tokens.ink, borderColor: custom.tokens.rule }}>
+            <strong>{custom.name_zh || '自定义主题'}</strong>
+            <p>{custom.description_zh || '这是你生成的主题。'}</p>
+            <span className="theme-swatches">
+              {['paper', 'sheet', 'ink', 'accent', 'gold', 'right', 'wrong'].map(k => <i key={k} style={{ background: custom.tokens[k] }} />)}
+            </span>
+            <div className="row gap-sm" style={{ marginTop: 10 }}>
+              <Button size="sm" onClick={() => put({ theme: 'custom' })}>使用这套主题</Button>
+              <Button size="sm" variant="ghost" onClick={() => put({ theme: 'paper' })}>恢复纸白</Button>
+            </div>
+          </div>
+        )}
+      </div>
     </>
   );
 }
@@ -203,9 +271,9 @@ function VoiceTab({ s, put }) {
           {p !== 'browser' && <>
             <AutoField label="API 地址" value={s.tts_base_url} onSave={v => put({ tts_base_url: v })} />
             {p !== 'deepseek' && <AutoField label="模型" value={s.tts_model} onSave={v => put({ tts_model: v })}
-              hint={p === 'elevenlabs' ? 'eleven_v3 表现力最强；想更快可填 eleven_flash_v2_5' : p === 'openai' ? 'gpt-4o-mini-tts 会按角色性格调整语气' : ''} />}
+              hint={p === 'elevenlabs' ? 'eleven_v3 表现力最强；想更快可填 eleven_flash_v2_5' : p === 'openai' ? 'gpt-4o-mini-tts 会按角色性格调整语气' : p === 'doubao' ? '默认 doubao-seed-tts-3.0；音色需在火山引擎账号中开通' : ''} />}
             <TextField label="API key" type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)}
-              placeholder={s.tts_api_key_set ? `已保存：${s.tts_api_key_hint}` : '和对话是同一家时可留空'} onBlur={() => { if (key.trim()) { put({ tts_api_key: key.trim() }); setKey(''); } }} />
+              placeholder={s.tts_api_key_set ? `已保存：${s.tts_api_key_hint}` : p === 'doubao' ? '火山引擎语音 API Key（X-Api-Key）' : '和对话是同一家时可留空'} onBlur={() => { if (key.trim()) { put({ tts_api_key: key.trim() }); setKey(''); } }} />
             <AutoField label="女声音色" value={s.tts_female} onSave={v => put({ tts_female: v })} hint="多个用逗号分隔，角色会固定分到其中一个" />
             <AutoField label="男声音色" value={s.tts_male} onSave={v => put({ tts_male: v })} />
             <AutoField label="讲解音色" value={s.tts_coach} onSave={v => put({ tts_coach: v })} hint="朗读复盘、提示和复习里的示范句" />

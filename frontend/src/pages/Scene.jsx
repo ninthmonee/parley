@@ -62,6 +62,10 @@ function Conversation({ initial }) {
     return () => Voice.stop();
   }, []); // eslint-disable-line
 
+  // Stop listening to a reply that is still streaming when the page is left.
+  const streamCtl = useRef(null);
+  useEffect(() => () => streamCtl.current?.abort(), []);
+
   const scrollEnd = useCallback((smooth = true) => requestAnimationFrame(() => {
     const el = scroller.current;
     el && el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
@@ -88,28 +92,33 @@ function Conversation({ initial }) {
     scrollEnd();
     const feeder = settings.tts_auto ? sentenceFeeder({ conv: conv.id }) : null;
     let userId = 0;
+    const ctl = new AbortController();
+    streamCtl.current = ctl;
     try {
       await streamSay(conv.id, value, ev => {
         if (ev.type === 'user') {
           userId = ev.id;
           setConv(c => ({ ...c, messages: c.messages.map(m => (m === userMsg ? { ...m, id: ev.id } : m)) }));
-          if (settings.live_check) checkLine(ev.id, value);
         } else if (ev.type === 'delta') {
           setLive(ev.text); feeder?.feed(ev.text, false);
         } else if (ev.type === 'done') {
           feeder?.feed(ev.text, true);
           setLive(null);
           setConv(c => ({ ...c, messages: [...c.messages, { id: ev.id, role: 'partner', content: ev.text }] }));
+          // Check the line only once the turn is saved: a failed reply removes the line on the server.
+          if (settings.live_check && userId) checkLine(userId, value);
           if (ev.ended) {
             setEnded(true);
             celebrate({ kicker: '这一场聊完了', title: '对话自然收尾', sub: '结束并复盘，看看目标达成了没有。' });
           }
         }
-      });
+      }, ctl.signal);
     } catch (err) {
+      if (ctl.signal.aborted) return; // the page was left; nothing to update
       toast(err.message, { tone: 'warn' });
       setLive(null);
-      if (!userId) { setConv(c => ({ ...c, messages: c.messages.filter(m => m !== userMsg) })); setText(value); }
+      setConv(c => ({ ...c, messages: c.messages.filter(m => m !== userMsg && (!userId || m.id !== userId)) }));
+      setText(value);
     }
     setBusy(false);
     scrollEnd();

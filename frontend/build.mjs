@@ -1,25 +1,34 @@
-// Bundles src/main.jsx into ../static/app.js and ../static/app.css.
-// Usage: npm install && npm run build   (or: npm run watch)
+// Bundles src/main.jsx into ../static/app.js and ../static/app.css (fonts go to ../static/fonts/).
+// Usage: npm install && npm run build
+//        npm run watch                rebuild on every save (same output as build; python3 server.py --dev runs this)
+//        npm run watch -- --debug     unminified, with a source map and React's development warnings
 import * as esbuild from 'esbuild';
 import { existsSync } from 'node:fs';
 
-const fallback = '/opt/npm-tools/node_modules'; // shared modules in the environment this was first built in
+const watch = process.argv.includes('--watch');
+const debug = process.argv.includes('--debug');
+
+// Without a local node_modules, PARLEY_NODE_PATH can point at a shared one.
+const shared = process.env.PARLEY_NODE_PATH;
 const options = {
   entryPoints: ['src/main.jsx'],
   outfile: '../static/app.js',
   bundle: true,
-  minify: !process.argv.includes('--watch'),
-  sourcemap: process.argv.includes('--watch'),
+  minify: !debug,
+  sourcemap: debug,
   format: 'iife',
   target: ['chrome110', 'safari16', 'firefox115'],
   jsx: 'automatic',
-  loader: { '.js': 'jsx', '.woff': 'dataurl' }, // fonts are inlined so the server needs no extra routes
-  define: { 'process.env.NODE_ENV': process.argv.includes('--watch') ? '"development"' : '"production"' },
-  nodePaths: existsSync('node_modules') ? [] : [fallback],
+  // Fonts are separate files with a content hash in the name, so the browser can cache them for good
+  // while app.css stays small. The server serves /fonts/<name>-<hash>.woff.
+  loader: { '.js': 'jsx', '.woff': 'file' },
+  assetNames: 'fonts/[name]-[hash]',
+  define: { 'process.env.NODE_ENV': debug ? '"development"' : '"production"' },
+  nodePaths: !existsSync('node_modules') && shared ? [shared] : [],
   logLevel: 'info',
 };
 
-if (process.argv.includes('--watch')) {
+if (watch) {
   const ctx = await esbuild.context(options);
   await ctx.watch();
 } else {

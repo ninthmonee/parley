@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { motion } from 'motion/react';
 import { useQuery } from '../lib/api.js';
 import { Avatar, CatTag, Empty, ErrorBox, LinkButton, PageHead, Skeleton, Tabs, Tag } from '../ui.jsx';
-import { DIFF, shortDate } from '../lib/util.jsx';
+import { DIFF, fmtMoney, fmtTokens, shortDate } from '../lib/util.jsx';
 
 const FILTERS = [['all', '全部'], ['daily', '每日场景'], ['series', '连续剧'], ['active', '未完成']];
 
@@ -28,6 +28,7 @@ export default function History() {
                   <CatTag c={c.category} />
                   {c.episode && <span>《{c.episode.series_title_zh}》第 {c.episode.no} 集</span>}
                   <span>{c.title_zh}</span><span>{c.turns} 句</span>
+                  {c.tokens > 0 && <span>{fmtTokens(c.tokens)} token · {fmtMoney(c.cost, c.unpriced === 0)}</span>}
                   {c.difficulty && <span>{DIFF[c.difficulty]}</span>}
                   {c.status === 'active' && <Tag tone="work">未完成</Tag>}
                 </div>

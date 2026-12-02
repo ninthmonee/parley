@@ -27,6 +27,29 @@ export function shortDate(iso) {
 }
 export const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 
+export function fmtTokens(n) {
+  n = Number(n) || 0;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 10_000 ? 0 : 1)}k`;
+  return String(n);
+}
+
+export function fmtMoney(n, priced = true) {
+  if (!priced || n == null) return '未定价';
+  n = Number(n) || 0;
+  if (n === 0) return '¥0';
+  if (n < 0.01) return `¥${n.toFixed(4)}`;
+  if (n < 1) return `¥${n.toFixed(3)}`;
+  return `¥${n.toFixed(2)}`;
+}
+
+export function fmtUsage(tokens, chars) {
+  const parts = [];
+  if (tokens) parts.push(`${fmtTokens(tokens)} token`);
+  if (chars) parts.push(`${fmtTokens(chars)} 字符`);
+  return parts.join(' + ') || '0 token';
+}
+
 const tokens = s => String(s ?? '').match(/\s+|[\w'’-]+|[^\w\s]/g) || [];
 
 /* Word-level diff rendered as <del>/<ins>. */

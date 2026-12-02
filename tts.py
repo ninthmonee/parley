@@ -9,15 +9,21 @@ Each character gets a stable voice: picked from the female or male pool by a has
 so Dana always sounds like Dana and Marcus never sounds like Dana.
 Audio is cached on disk, so replaying a line costs nothing.
 """
+import base64
 import hashlib
 import json
+import os
 import re
-import ssl
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
+
+from llm import ssl_context
 
 PRESETS = {
     'browser': {'label': '浏览器自带（免费，机械感较强）', 'base_url': '', 'model': '', 'female': '', 'male': '', 'coach': ''},
@@ -40,6 +46,13 @@ PRESETS = {
         'label': '硅基流动 CosyVoice', 'base_url': 'https://api.siliconflow.cn/v1', 'model': 'FunAudioLLM/CosyVoice2-0.5B',
         'female': 'anna,bella,claire,diana', 'male': 'alex,benjamin,charles,david', 'coach': 'anna',
     },
+    'doubao': {
+        'label': '豆包语音 3.0（国内直连，表现力强）', 'base_url': 'https://voice.cn-beijing.volces.com',
+        'model': 'doubao-seed-tts-3.0',
+        'female': 'multi_female_jenny_v3_uranus_bigtts,multi_female_sarah_v3_uranus_bigtts,multi_female_lisa_v3_uranus_bigtts,multi_female_rachel_p1_v3_uranus_bigtts',
+        'male': 'multi_male_jamie_v3_uranus_bigtts,multi_male_michael_v3_uranus_bigtts,multi_male_marcus_v3_uranus_bigtts,multi_male_tim_v3_uranus_bigtts',
+        'coach': 'multi_female_jenny_v3_uranus_bigtts',
+    },
     'custom': {'label': '其他 OpenAI 兼容语音服务', 'base_url': '', 'model': '', 'female': '', 'male': '', 'coach': ''},
 }
 
@@ -52,6 +65,33 @@ TAG = re.compile(r'\[(?:[a-z][a-z \-]{1,24})\]\s*', re.I)
 
 class TTSError(Exception):
     pass
+
+
+_usage_sink = ContextVar('parley_tts_usage_sink', default=None)
+
+
+@contextmanager
+def capture_usage(sink):
+    """Call ``sink(event)`` for speech that is actually synthesized."""
+    token = _usage_sink.set(sink)
+    try:
+        yield
+    finally:
+        _usage_sink.reset(token)
+
+
+def _report(cfg, text):
+    sink = _usage_sink.get()
+    if not sink:
+        return
+    try:
+        sink({'kind': 'tts', 'task': 'tts', 'provider': cfg.get('tts_provider') or '',
+              'model': cfg.get('tts_model') or '', 'chars': len(strip_tags(text))})
+    except Exception:
+        pass
+
+
+_CACHE_LOCK = threading.Lock()
 
 
 def strip_tags(text):
@@ -101,7 +141,7 @@ def _http(url, body, headers, timeout=60):
     for k, v in headers.items():
         req.add_header(k, v)
     try:
-        with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=ssl_context()) as resp:
             return resp.read(), resp.headers.get('Content-Type', 'audio/mpeg')
     except urllib.error.HTTPError as err:
         detail = err.read().decode('utf-8', 'replace')[:300]
@@ -150,6 +190,8 @@ def synthesize(cfg, text, speaker):
         base = (cfg.get('tts_base_url') or 'https://api.deepseek.com').rstrip('/')
         return _http(f'{base}/v1/tools/tts', {'text': text, 'voice_id': voice, 'format': 'wav', 'filter_markdown': False},
                      {'Authorization': 'Bearer ' + _key(cfg)})
+    if provider == 'doubao':
+        return _doubao(cfg, text, speaker, voice, model, rate)
     base = (cfg.get('tts_base_url') or '').strip().rstrip('/')
     if not base:
         raise TTSError('还没有填写语音服务的 API 地址。')
@@ -164,24 +206,82 @@ def synthesize(cfg, text, speaker):
     return _http(url, body, {'Authorization': 'Bearer ' + _key(cfg)})
 
 
+def _doubao(cfg, text, speaker, voice, model, rate):
+    """Doubao Seed TTS 3.0 streams newline-delimited JSON events with base64 audio chunks."""
+    base = (cfg.get('tts_base_url') or 'https://voice.cn-beijing.volces.com').rstrip('/')
+    url = f'{base}/api/v3/text-to-speech/{urllib.parse.quote(voice, safe="")}/streaming'
+    body = {'text': text, 'model_id': model or 'doubao-seed-tts-3.0', 'enable_subtitle': False}
+    settings = {'speed': max(0.5, min(2.0, rate))}
+    instruction = instructions(speaker)
+    if instruction:
+        settings['instructions'] = [instruction[:600]]
+    body['voice_settings'] = settings
+    req = urllib.request.Request(url, data=json.dumps(body).encode('utf-8'), method='POST')
+    req.add_header('Content-Type', 'application/json')
+    req.add_header('X-Api-Key', _key(cfg))
+    try:
+        with urllib.request.urlopen(req, timeout=90, context=ssl_context()) as resp:
+            mime = resp.headers.get('Content-Type', 'audio/mpeg')
+            raw = resp.read()
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode('utf-8', 'replace')[:400]
+        hint = {401: 'API key 无效或未开通豆包语音。', 403: '没有权限使用这个音色或模型。',
+                404: '音色 ID 或地址不对。', 429: '请求太频繁或额度用尽。'}.get(err.code, '')
+        raise TTSError(f'豆包语音返回 {err.code}。{hint} {detail}'.strip())
+    except urllib.error.URLError as err:
+        raise TTSError(f'连不上豆包语音服务：{err.reason}')
+    except TimeoutError:
+        raise TTSError('豆包语音响应超时。')
+    if mime.startswith('audio/'):
+        return raw, mime
+    audio = bytearray()
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        try:
+            frame = json.loads(line.decode('utf-8', 'replace'))
+        except ValueError:
+            continue
+        event = frame.get('event')
+        if event == 'audio' and frame.get('audio'):
+            audio.extend(base64.b64decode(frame['audio']))
+        elif event == 'error':
+            raise TTSError('豆包语音合成失败：' + str(frame.get('error') or frame)[:300])
+    if not audio:
+        raise TTSError('豆包语音没有返回音频，请检查音色 ID 和账号权限。')
+    return bytes(audio), 'audio/mpeg'
+
+
 def cached(cfg, text, speaker, cache_dir: Path):
     """Return (audio bytes, mime). Identical requests are served from disk."""
     voice = pick_voice(cfg, speaker)
-    ident = json.dumps([cfg.get('tts_provider'), cfg.get('tts_base_url'), cfg.get('tts_model'), voice, cfg.get('rate'),
-                        bool(cfg.get('tts_tags')), instructions(speaker) if 'gpt-4o' in (cfg.get('tts_model') or '') else '', text],
+    model = cfg.get('tts_model') or ''
+    ident = json.dumps([cfg.get('tts_provider'), cfg.get('tts_base_url'), model, voice, cfg.get('rate'),
+                        bool(cfg.get('tts_tags')), instructions(speaker) if (cfg.get('tts_provider') == 'doubao' or 'gpt-4o' in model) else '', text],
                        ensure_ascii=False)
     stem = hashlib.sha256(ident.encode()).hexdigest()[:32]
     for ext, kind in (('.mp3', 'audio/mpeg'), ('.wav', 'audio/wav')):
         if (cache_dir / (stem + ext)).exists():
             return (cache_dir / (stem + ext)).read_bytes(), kind
     audio, mime = synthesize(cfg, text, speaker)
+    _report(cfg, text)
     path = cache_dir / (stem + ('.wav' if 'wav' in mime else '.mp3'))
     if not audio:
         raise TTSError('语音服务返回了空音频。')
     if not mime.startswith('audio/'):
         raise TTSError('语音服务返回的不是音频：' + audio[:200].decode('utf-8', 'replace'))
     cache_dir.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(audio)
+    with _CACHE_LOCK:
+        tmp = path.with_suffix(path.suffix + '.tmp')
+        tmp.write_bytes(audio)
+        os.replace(tmp, path)
+        try:
+            files = sorted(list(cache_dir.glob('*.mp3')) + list(cache_dir.glob('*.wav')),
+                           key=lambda p: p.stat().st_mtime, reverse=True)
+            for old in files[500:]:
+                old.unlink(missing_ok=True)
+        except OSError:
+            pass
     return audio, mime
 
 
@@ -193,7 +293,7 @@ def list_voices(cfg):
     base = (cfg.get('tts_base_url') or 'https://api.elevenlabs.io').rstrip('/')
     req = urllib.request.Request(base + '/v1/voices', headers={'xi-api-key': _key(cfg)})
     try:
-        with urllib.request.urlopen(req, timeout=30, context=ssl.create_default_context()) as resp:
+        with urllib.request.urlopen(req, timeout=30, context=ssl_context()) as resp:
             data = json.loads(resp.read().decode('utf-8'))
     except urllib.error.HTTPError as err:
         raise TTSError(f'读取音色失败（{err.code}）：{err.read().decode("utf-8", "replace")[:200]}')

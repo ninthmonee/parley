@@ -1,8 +1,7 @@
-import { useState } from 'react';
-import { LuArrowRight, LuCheck, LuKeyRound, LuSparkles, LuUserRound } from 'react-icons/lu';
-import { api, invalidate } from '../lib/api.js';
+import { useEffect, useState } from 'react';
+import { LuArrowRight, LuCheck, LuKeyRound, LuSparkles, LuUserRound, LuX } from 'react-icons/lu';
 import { useSettings } from '../lib/settings.js';
-import { Button, Modal, Segmented, Select, TextField, useToast } from '../ui.jsx';
+import { Button, useToast } from '../ui.jsx';
 import { cx, go } from '../lib/util.jsx';
 
 export const LEVELS = [
@@ -12,95 +11,81 @@ export const LEVELS = [
   { value: 'C1', label: 'C1 高阶', description: '和母语者无差别' },
 ];
 
-const STEPS = [['接入模型', LuKeyRound], ['关于你', LuUserRound], ['开始', LuSparkles]];
+const STEPS = [
+  { key: 'welcome', route: '#today', target: null, icon: LuSparkles,
+    title: '先带你走一遍', body: '接下来会在真实页面里指出要操作的地方，不挡住你。可以随时跳过，之后还能从设置里重新开始。' },
+  { key: 'model', route: '#settings/model', target: 'model', icon: LuKeyRound,
+    title: '接入一个模型', body: '在“模型”页选择服务商，粘贴 API key，然后点“保存并测试连接”。如果只想先看看，可以先用演示模式。' },
+  { key: 'profile', route: '#settings/me', target: 'profile', icon: LuUserRound,
+    title: '说说你的情况', body: '在“关于你”里填写称呼、工作和目标。场景会围绕这些信息生成，都可以留空。' },
+  { key: 'today', route: '#today', target: 'scenes', icon: LuSparkles,
+    title: '开始今天的排练', body: '回到今日页，先做系统挑出的主任务，下面的热身和其他场景可以稍后再选。说错没关系，结束后会逐句复盘。' },
+];
 
 export default function Onboarding({ open, onClose }) {
   const { settings, save } = useSettings();
   const toast = useToast();
-  const [step, setStep] = useState(0);
-  const [provider, setProvider] = useState(settings.provider === 'demo' ? 'deepseek' : settings.provider);
-  const [key, setKey] = useState('');
-  const [test, setTest] = useState(null); // {ok, text}
-  const [testing, setTesting] = useState(false);
-  const [profile, setProfile] = useState(settings.profile || {});
-  const [level, setLevel] = useState(settings.level || 'B1');
-  const presets = settings.presets;
+  const savedStep = Number(settings.onboarding_step) || 0;
+  const [step, setStep] = useState(savedStep >= 0 && savedStep < STEPS.length ? savedStep : 0);
 
-  const connect = async () => {
-    setTesting(true); setTest(null);
-    try {
-      const p = presets[provider];
-      await save({ provider, base_url: p.base_url, model: p.model, ...(key.trim() ? { api_key: key.trim() } : {}) });
-      const r = await api('/api/settings/test', {});
-      setTest({ ok: true, text: `连接成功，模型回复：${r.reply}` });
-    } catch (err) { setTest({ ok: false, text: err.message }); }
-    setTesting(false);
+  useEffect(() => {
+    if (!open) return;
+    const s = STEPS[step];
+    go(s.route);
+    let timer = null;
+    let tries = 0;
+    const findTarget = () => {
+      if (!s.target) return;
+      const el = document.querySelector(`[data-tour="${s.target}"]`);
+      if (!el && tries++ < 10) { timer = setTimeout(findTarget, 220); return; }
+      if (!el) return;
+      el.classList.add('tour-target');
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+    timer = setTimeout(findTarget, 220);
+    return () => {
+      clearTimeout(timer);
+      document.querySelectorAll('.tour-target').forEach(el => el.classList.remove('tour-target'));
+    };
+  }, [open, step]);
+
+  if (!open) return null;
+  const current = STEPS[step];
+  const Icon = current.icon;
+  const move = n => {
+    const next = Math.max(0, Math.min(STEPS.length - 1, n));
+    setStep(next);
+    save({ onboarding_step: next }).catch(() => {});
   };
   const finish = async () => {
-    await save({ profile, level, onboarded: true });
-    invalidate('/api/today');
+    await save({ onboarded: true, onboarding_step: 0 });
     onClose();
-    go('#today');
     toast('设置好了。挑一个场景开始吧');
   };
-  const skip = async () => { await save({ onboarded: true }); onClose(); };
+  const skip = async () => {
+    await save({ onboarded: true, onboarding_step: 0 });
+    onClose();
+  };
 
   return (
-    <Modal open={open} onClose={skip} size="lg" className="onboarding">
-      <div className="ob-steps" aria-hidden="true">
-        {STEPS.map(([label, Icon], i) => (
-          <span key={label} className={cx(i === step && 'now', i < step && 'done')}>{i < step ? <LuCheck /> : <Icon />}{label}</span>
-        ))}
+    <aside className="tour-card" role="dialog" aria-label="新手引导" aria-live="polite">
+      <div className="tour-top">
+        <span className="tour-icon"><Icon aria-hidden="true" /></span>
+        <div className="tour-step-label">第 {step + 1} / {STEPS.length} 步</div>
+        <button type="button" className="icon-btn" onClick={skip} aria-label="跳过引导"><LuX /></button>
       </div>
-      {step === 0 && (
-        <section className="ob-body">
-          <h2>先接入一个模型</h2>
-          <p className="muted">对话、批改和语音都靠它。推荐 DeepSeek：价格低，对话和朗读共用同一个 key。</p>
-          <div className="form-grid">
-            <Select label="服务商" value={provider} onChange={v => { setProvider(v); setTest(null); }}
-              options={Object.entries(presets).filter(([k]) => k !== 'demo').map(([k, v]) => ({ value: k, label: v.label }))} />
-            <TextField label="API key" type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)}
-              placeholder={settings.api_key_set ? '已保存，留空不修改' : '粘贴 API key'}
-              hint={provider === 'deepseek' ? '在 platform.deepseek.com 的 API keys 页面创建。只保存在你的电脑上。' : '只保存在你的电脑上。'} />
-          </div>
-          <div className="row gap-sm" style={{ marginTop: 16 }}>
-            <Button variant="primary" loading={testing} onClick={connect} disabled={!key.trim() && !settings.api_key_set}>保存并测试</Button>
-            {test && <span className={cx('test-result', test.ok ? 'ok' : 'bad')}>{test.text}</span>}
-          </div>
-        </section>
-      )}
-      {step === 1 && (
-        <section className="ob-body">
-          <h2>说说你的情况</h2>
-          <p className="muted">每天的场景会围绕你的工作和生活生成。都可以留空。</p>
-          <div className="form-grid">
-            <TextField label="称呼" value={profile.name || ''} onChange={e => setProfile({ ...profile, name: e.target.value })} placeholder="例如 Tian" />
-            <TextField label="职业" value={profile.job || ''} onChange={e => setProfile({ ...profile, job: e.target.value })} placeholder="例如 软件工程师、内容创作者" />
-            <TextField label="所在城市" value={profile.city || ''} onChange={e => setProfile({ ...profile, city: e.target.value })} placeholder="例如 New York" />
-            <TextField label="兴趣" value={profile.interests || ''} onChange={e => setProfile({ ...profile, interests: e.target.value })} placeholder="例如 AI、心理学" />
-            <TextField className="full" label="想达成的目标" multiline rows={2} value={profile.goals || ''} onChange={e => setProfile({ ...profile, goals: e.target.value })} placeholder="例如 在会议上自然地发表意见；和邻居、客服打交道不紧张" />
-          </div>
-          <p className="field-label" style={{ marginTop: 18 }}>英语水平</p>
-          <Segmented value={level} onChange={setLevel} options={LEVELS} label="英语水平" />
-        </section>
-      )}
-      {step === 2 && (
-        <section className="ob-body">
-          <h2>每天这样练</h2>
-          <ol className="ob-plan">
-            <li><strong>今日语法</strong>一组 8 题，串成一个小故事，约 10 分钟。</li>
-            <li><strong>连续剧</strong>一集。固定人物、一条主线，角色会记得之前发生的事。</li>
-            <li><strong>今天的场景</strong>有时间再打一场，或者挑战一个关卡。</li>
-          </ol>
-          <p className="muted">对话里点任意单词可以查意思；按 <kbd className="kbd">⌘K</kbd> 可以快速跳转。</p>
-        </section>
-      )}
-      <footer className="ob-foot">
-        <Button variant="ghost" onClick={step === 0 ? skip : () => setStep(step - 1)}>{step === 0 ? '先用演示模式看看' : '上一步'}</Button>
-        {step < 2
-          ? <Button variant="primary" icon={<LuArrowRight />} onClick={() => setStep(step + 1)} disabled={step === 0 && !test?.ok && !settings.api_key_set}>下一步</Button>
-          : <Button variant="primary" onClick={finish}>开始练习</Button>}
-      </footer>
-    </Modal>
+      <div className="tour-dots" aria-hidden="true">
+        {STEPS.map((s, i) => <i key={s.key} className={cx(i === step && 'now', i < step && 'done')} />)}
+      </div>
+      <h2>{current.title}</h2>
+      <p>{current.body}</p>
+      <div className="tour-actions">
+        <Button variant="ghost" onClick={skip}>跳过</Button>
+        {step > 0 && <Button variant="ghost" onClick={() => move(step - 1)}>上一步</Button>}
+        {step < STEPS.length - 1
+          ? <Button variant="primary" icon={<LuArrowRight />} onClick={() => move(step + 1)}>下一步</Button>
+          : <Button variant="primary" icon={<LuCheck />} onClick={finish}>开始练习</Button>}
+      </div>
+    </aside>
   );
 }

@@ -65,14 +65,16 @@ export function invalidate(...prefixes) {
   }
 }
 
-/* Streams the partner's reply (server-sent events over a POST). */
-export async function streamSay(cid, text, onEvent) {
+/* Streams the partner's reply (server-sent events over a POST).
+   The server sends only the new text in each delta; onEvent gets the reply so far in ev.text.
+   Pass an AbortSignal to stop listening (e.g. when the page is left). */
+export async function streamSay(cid, text, onEvent, signal) {
   const res = await fetch(`/api/conversations/${cid}/say`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }), signal,
   });
   if (!res.ok) { const d = await res.json().catch(() => ({})); if (res.status === 401 && d.auth) signedOut(); throw new Error(d.error || '发送失败'); }
   const reader = res.body.getReader(), dec = new TextDecoder();
-  let buf = '';
+  let buf = '', sofar = '', finished = false;
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
@@ -83,9 +85,12 @@ export async function streamSay(cid, text, onEvent) {
       if (!part.startsWith('data:')) continue;
       const ev = JSON.parse(part.slice(5));
       if (ev.type === 'error') throw new Error(ev.message);
+      if (ev.type === 'delta') { sofar += ev.delta ?? ''; ev.text = ev.text ?? sofar; }
+      if (ev.type === 'done') finished = true;
       onEvent(ev);
     }
   }
+  if (!finished) throw new Error('连接中断，对方的回复没有收完。你的话已放回输入框，可以重新发送。');
 }
 
 /* Runs an async action with a pending flag. */

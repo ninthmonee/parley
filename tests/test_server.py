@@ -1,4 +1,5 @@
 import json, os, sys, tempfile, threading, unittest, urllib.request
+import time
 from pathlib import Path
 from http.server import ThreadingHTTPServer
 
@@ -69,6 +70,9 @@ class ParleyTest(unittest.TestCase):
         conv = server.api_post(f'/api/conversations/{cid}/finish', {})
         self.assertEqual(conv['status'], 'done')
         self.assertTrue(conv['debrief']['corrections'])
+        self.assertGreater(conv['usage']['calls'], 0)
+        self.assertGreater(conv['usage']['total_tokens'], 0)
+        self.assertGreater(conv['usage']['priced_calls'], 0)
         mistakes = [i for i in conv['items'] if i['kind'] == 'mistake']
         self.assertTrue(mistakes)
         # New items are due tomorrow, not today.
@@ -80,8 +84,20 @@ class ParleyTest(unittest.TestCase):
         st = server.api_get('/api/stats', '')
         self.assertGreaterEqual(len(st['sessions']), 1)
         self.assertEqual(st['streak'], 1)
+        usage = server.api_get('/api/usage/summary', 'days=30')
+        self.assertGreater(usage['totals']['calls'], 0)
+        self.assertGreater(usage['totals']['total_tokens'], 0)
+        self.assertTrue(any(m['provider'] == 'demo' for m in usage['by_model']))
+        history = server.api_get('/api/history', '')['conversations']
+        self.assertGreater(next(c for c in history if c['id'] == cid)['tokens'], 0)
         retry = server.api_post(f'/api/conversations/{cid}/retry', {})
         self.assertNotEqual(retry['id'], cid)
+
+    def test_pricing_unknown_and_override(self):
+        self.assertFalse(server.pricing.resolve({}, 'custom', 'mystery-model')['priced'])
+        amount, price = server.pricing.cost({'price_input': 1, 'price_output': 2}, 'custom', 'mystery-model', 1_000_000, 500_000)
+        self.assertTrue(price['priced'])
+        self.assertAlmostEqual(amount, 2.0)
 
     def test_finish_requires_a_line(self):
         server.api_post('/api/today/generate', {})
@@ -115,6 +131,39 @@ class ParleyTest(unittest.TestCase):
         self.assertEqual(server.schedule(0, 'good')[0], 1)
         self.assertEqual(server.schedule(3, 'hard')[0], 2)
         self.assertEqual(server.schedule(4, 'again')[0], 0)
+
+    def test_debrief_keeps_user_marked_items(self):
+        server.api_post('/api/today/generate', {})
+        sid = server.api_get('/api/today', '')['scenarios'][0]['id']
+        cid = server.api_post('/api/conversations', {'scenario_id': sid})['id']
+        with server.connect() as db:
+            cur = db.execute('''INSERT INTO items(kind, conversation_id, data, saved, due, created_at, origin)
+                                VALUES ('expression',?,?,1,?,?, 'user')''',
+                             (cid, json.dumps({'en': 'keep this', 'zh': '保留这条'}),
+                              (server.today() + __import__('datetime').timedelta(days=1)).isoformat(), server.now()))
+            item_id = cur.lastrowid
+            db.execute("INSERT INTO messages(conversation_id, role, content, created_at) VALUES (?, 'user', ?, ?)",
+                       (cid, "I am agree with the plan.", server.now()))
+        server.api_post(f'/api/conversations/{cid}/finish', {})
+        with server.connect() as db:
+            self.assertIsNotNone(db.execute('SELECT id FROM items WHERE id=?', (item_id,)).fetchone())
+
+    def test_async_generation_job_reports_progress(self):
+        job = server.api_post('/api/today/generate/async', {})
+        self.assertIn('id', job)
+        for _ in range(80):
+            current = server.find_generation_job(job['id'])
+            if current and current['status'] in ('done', 'error'):
+                break
+            time.sleep(.05)
+        self.assertEqual(current['status'], 'done')
+        self.assertEqual(current['progress'], 100)
+
+    def test_theme_generation_validates_tokens(self):
+        theme = server.api_post('/api/theme/generate', {'prompt': '暖色纸张'})['theme']
+        self.assertTrue(theme['tokens']['paper'].startswith('#'))
+        self.assertGreaterEqual(server._contrast(theme['tokens']['ink'], theme['tokens']['paper']), 4.5)
+        self.assertIn('doubao', server.tts.PRESETS)
 
     def test_json_extraction_and_cleaning(self):
         self.assertEqual(llm.extract_json('```json\n{"a": 1}\n```'), {'a': 1})

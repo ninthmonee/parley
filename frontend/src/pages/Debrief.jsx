@@ -6,7 +6,7 @@ import { clean } from '../lib/voice.js';
 import { motion } from 'motion/react';
 import { Avatar, Button, CatTag, ErrorBox, IconButton, LinkButton, ScoreNumber, Skeleton, Tag, celebrate, useToast } from '../ui.jsx';
 import { SayRow } from '../components.jsx';
-import { DIFF, Diff, SCORE_NAMES, cx, go } from '../lib/util.jsx';
+import { DIFF, Diff, SCORE_NAMES, cx, fmtMoney, fmtTokens, fmtUsage, go } from '../lib/util.jsx';
 
 export default function Debrief({ id }) {
   const key = `/api/conversations/${id}`;
@@ -103,6 +103,34 @@ export default function Debrief({ id }) {
             ))}
           </div>
           {d.overall_zh && <p className="overall">{d.overall_zh}</p>}
+          {conv.usage?.calls > 0 && (
+            <div className="usage-card">
+              <div className="usage-card-head">
+                <strong>本次模型用量</strong>
+                <span className="muted small">{conv.usage.calls} 次调用 · {conv.usage.models.length} 个模型 · 输入 {fmtTokens(conv.usage.prompt_tokens)} / 输出 {fmtTokens(conv.usage.completion_tokens)}</span>
+              </div>
+              <div className="usage-card-stats">
+                <div><strong>{fmtTokens(conv.usage.total_tokens)}</strong><span>token</span></div>
+                {conv.usage.chars > 0 && <div><strong>{fmtTokens(conv.usage.chars)}</strong><span>语音字符</span></div>}
+                <div><strong>{fmtMoney(conv.usage.cost, conv.usage.priced_calls > 0)}</strong><span>费用（元）</span></div>
+              </div>
+              <div className="usage-models">
+                {conv.usage.models.map(m => (
+                  <span key={m.provider + '/' + m.model} className="usage-model">
+                    <b>{m.model || m.provider || '未知模型'}</b>
+                    <span>{fmtUsage(m.total_tokens, m.chars)}</span>
+                    <span>{fmtMoney(m.cost, m.unpriced_calls === 0)}</span>
+                  </span>
+                ))}
+              </div>
+              <p className="muted usage-note">
+                {conv.usage.unpriced_calls > 0
+                  ? `其中 ${conv.usage.unpriced_calls} 次调用还没有定价，可在设置 → 模型 → 高级选项里填写单价。`
+                  : conv.usage.price_note}
+                {conv.usage.estimated_calls > 0 && ` 有 ${conv.usage.estimated_calls} 次 token 数为估算值。`}
+              </p>
+            </div>
+          )}
           {d.task.criteria.length > 0 && (
             <ul className="check-list">
               {d.task.criteria.map(c => (

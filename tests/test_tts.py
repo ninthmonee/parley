@@ -1,4 +1,4 @@
-import json, os, sys, tempfile, threading, unittest
+import base64, json, os, sys, tempfile, threading, unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -16,6 +16,20 @@ class FakeSpeech(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         CALLS.append({'path': self.path, 'body': body, 'headers': {k.lower(): v for k, v in self.headers.items()}})
+        if self.path.startswith('/api/v3/text-to-speech/'):
+            frames = [
+                {'event': 'ready', 'session_id': 'test'},
+                {'event': 'audio', 'audio': base64.b64encode(b'ID3fake-').decode()},
+                {'event': 'audio', 'audio': base64.b64encode(b'mp3').decode()},
+                {'event': 'final', 'is_final': True},
+            ]
+            data = ('\n'.join(json.dumps(f) for f in frames) + '\n').encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/x-ndjson')
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         audio = b'ID3fake-mp3'
         self.send_response(200)
         self.send_header('Content-Type', 'audio/mpeg')
@@ -99,6 +113,20 @@ class TTSTest(unittest.TestCase):
         self.assertEqual(call['path'], '/v1/tools/tts')
         self.assertEqual(call['body'], {'text': 'Sure.', 'voice_id': 'tide', 'format': 'wav', 'filter_markdown': False})
         self.assertEqual(call['headers']['authorization'], 'Bearer sk-ds')
+
+    def test_doubao_streamed_audio_and_voice_settings(self):
+        cfg = {'tts_provider': 'doubao', 'tts_base_url': self.base, 'tts_model': 'doubao-seed-tts-3.0',
+               'tts_api_key': 'volc-key', 'tts_female': 'multi_female_jenny_v3_uranus_bigtts',
+               'tts_male': 'multi_male_jamie_v3_uranus_bigtts', 'rate': 1.2}
+        audio, mime = tts.synthesize(cfg, 'Hello there.', {'kind': 'partner', 'name': 'Dana', 'gender': 'female', 'voice': 'Warm.'})
+        self.assertEqual(audio, b'ID3fake-mp3')
+        self.assertEqual(mime, 'audio/mpeg')
+        call = CALLS[-1]
+        self.assertIn('/api/v3/text-to-speech/multi_female_jenny_v3_uranus_bigtts/streaming', call['path'])
+        self.assertEqual(call['headers']['x-api-key'], 'volc-key')
+        self.assertEqual(call['body']['model_id'], 'doubao-seed-tts-3.0')
+        self.assertEqual(call['body']['voice_settings']['speed'], 1.2)
+        self.assertIn('Warm.', call['body']['voice_settings']['instructions'][0])
 
     def test_tags_and_genders(self):
         self.assertEqual(tts.strip_tags('[hesitates] Well, [chuckles] maybe.'), 'Well, maybe.')

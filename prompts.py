@@ -391,3 +391,17 @@ Return {{"headword": "the dictionary form", "ipa": "/US IPA/", "pos": "part of s
 "meaning_zh": "在这句话里的意思", "usage_zh": "一句：常见用法或搭配", "example": "one short natural example sentence",
 "example_zh": "例句翻译"}}"""
     return [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}]
+
+
+def theme_messages(description):
+    system = ('You design accessible UI color themes for a calm English-learning app. Reply with one JSON object only. '
+              'Use only 6-digit hex colors. Keep body text readable on both paper and card backgrounds.')
+    user = f'''Design a theme from this request (it may be Chinese):
+"""{description}"""
+
+Return:
+{{"name_zh": "短主题名", "description_zh": "一句设计说明",
+  "colors": {{"paper": "#RRGGBB", "sheet": "#RRGGBB", "ink": "#RRGGBB", "muted": "#RRGGBB",
+              "accent": "#RRGGBB", "rule": "#RRGGBB", "gold": "#RRGGBB", "wrong": "#RRGGBB", "right": "#RRGGBB"}}}}
+paper is the page background, sheet is cards, ink is primary text, muted is secondary text, accent is the main highlight.'''
+    return [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}]

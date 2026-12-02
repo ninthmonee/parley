@@ -45,6 +45,13 @@ export const Voice = {
         }
         return null;
       }));
+      if (this.cache.size > 80) {
+        const [oldKey, oldValue] = this.cache.entries().next().value || [];
+        if (oldKey) {
+          this.cache.delete(oldKey);
+          oldValue?.then?.(url => url && URL.revokeObjectURL(url)).catch(() => {});
+        }
+      }
     }
     return this.cache.get(key);
   },

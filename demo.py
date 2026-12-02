@@ -212,6 +212,11 @@ def respond(task, messages):
         w = w.group(1).strip() if w else ''
         return json.dumps({'headword': w.lower(), 'ipa': '/demo/', 'pos': 'verb', 'meaning_zh': f'（演示）“{w}”在这句里的意思。接入模型后会结合上下文解释。',
                            'usage_zh': '演示模式下的示例用法。', 'example': f'Could you {w.lower()} that for me?', 'example_zh': '你能帮我处理一下吗？'}, ensure_ascii=False)
+    if task == 'theme':
+        return json.dumps({'name_zh': '暖沙纸页', 'description_zh': '低饱和暖色纸张，适合长时间阅读与对话。',
+                           'colors': {'paper': '#F6F0E6', 'sheet': '#FFFDF8', 'ink': '#2B2721', 'muted': '#7D7568',
+                                      'accent': '#8B5E3C', 'rule': '#E4D9C8', 'gold': '#A87945',
+                                      'wrong': '#A6523C', 'right': '#55745A'}}, ensure_ascii=False)
     if task == 'series':
         return json.dumps(SERIES, ensure_ascii=False)
     if task == 'episode':

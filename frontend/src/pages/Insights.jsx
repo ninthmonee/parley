@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { LuArrowUpRight } from 'react-icons/lu';
 import { useQuery } from '../lib/api.js';
 import { ErrorBox, PageHead, Skeleton } from '../ui.jsx';
-import { SCORE_NAMES, cx } from '../lib/util.jsx';
+import { SCORE_NAMES } from '../lib/util.jsx';
+import PracticeCalendar from '../components/PracticeCalendar.jsx';
 
 const SERIES = [['task', 'var(--accent)'], ['grammar', 'var(--wrong)'], ['naturalness', 'var(--right)'], ['tone', 'var(--life)']];
 
@@ -13,13 +15,6 @@ export default function Insights() {
 
   const errs = Object.entries(s.errors);
   const max = Math.max(1, ...errs.map(e => e[1]));
-  const days = [];
-  const end = new Date(); end.setHours(12, 0, 0, 0);
-  const start = new Date(end); start.setDate(start.getDate() - 83 - start.getDay());
-  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    days.push({ key, n: s.activity[key] || 0 });
-  }
   const recent = s.sessions.slice(-20);
   const W = 600, H = 180;
   const x = i => (recent.length < 2 ? W / 2 : (i * W) / (recent.length - 1));
@@ -27,29 +22,26 @@ export default function Insights() {
 
   return (
     <div className="page">
-      <PageHead title="进步" sub="错误类型的分布决定了每天的场景和推荐的语法专题。" />
+      <PageHead title="进步" sub="错误类型的分布决定了每天的场景和推荐的语法专题。">
+        <a className="linklike head-link" href="#usage">模型用量与费用<LuArrowUpRight aria-hidden="true" /></a>
+      </PageHead>
       <div className="stat-row">
         <div className="stat"><strong>{s.streak}</strong><span>连续天数</span></div>
         <div className="stat"><strong>{s.sessions.length}</strong><span>完成的对话</span></div>
         <div className="stat"><strong>{s.words.toLocaleString()}</strong><span>说出的英文单词</span></div>
         <div className="stat"><strong>{s.reviewed}</strong><span>复习次数</span></div>
       </div>
-      <div className="two">
-        <section>
-          <h2 className="section-title">最近 30 天的错误类型</h2>
-          {errs.length ? (
-            <div className="bars">
-              {errs.map(([t, n]) => (
-                <div key={t} className="bar-row"><span>{s.error_types[t] || t}</span><div className="track"><i style={{ width: `${(n / max) * 100}%` }} /></div><b>{n}</b></div>
-              ))}
-            </div>
-          ) : <p className="muted">完成几场复盘后，这里会显示你最常犯的错误。</p>}
-        </section>
-        <section>
-          <h2 className="section-title">练习日历 <small>最近 12 周</small></h2>
-          <div className="heat">{days.map(d => <i key={d.key} title={`${d.key}：${d.n} 句`} className={cx(d.n >= 15 ? 'l3' : d.n >= 6 ? 'l2' : d.n ? 'l1' : '')} />)}</div>
-        </section>
-      </div>
+      <PracticeCalendar />
+      <section>
+        <h2 className="section-title">最近 30 天的错误类型</h2>
+        {errs.length ? (
+          <div className="bars">
+            {errs.map(([t, n]) => (
+              <div key={t} className="bar-row"><span>{s.error_types[t] || t}</span><div className="track"><i style={{ width: `${(n / max) * 100}%` }} /></div><b>{n}</b></div>
+            ))}
+          </div>
+        ) : <p className="muted">完成几场复盘后，这里会显示你最常犯的错误。</p>}
+      </section>
       <section className="trend">
         <h2 className="section-title">得分趋势 <small>最近 {recent.length} 场</small></h2>
         {recent.length >= 2 ? (

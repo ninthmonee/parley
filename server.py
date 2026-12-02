@@ -4,6 +4,8 @@ Run:  python3 server.py   then open http://127.0.0.1:8780
 Only the Python standard library is required.
 """
 import argparse
+import contextvars
+import gzip
 import hashlib
 import hmac
 import secrets
@@ -13,15 +15,19 @@ import os
 import re
 import sqlite3
 import threading
+import tempfile
+import time
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from http.cookies import SimpleCookie
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import llm
+import pricing
 import prompts
 import tts
 import grammar
@@ -38,7 +44,14 @@ USERS = DATA / 'users'                 # one folder per user: parley.sqlite3 + s
 INTERVALS = [1, 3, 7, 14, 30, 60]
 GEN_LOCKS = {}
 GEN_LOCKS_GUARD = threading.Lock()
+CONFIG_LOCK = threading.RLock()
+GENERATION_JOBS = {}
+GENERATION_JOBS_LOCK = threading.Lock()
+FINISHING = set()  # (user id, conversation id) pairs whose debrief is being written
+FINISHING_LOCK = threading.Lock()
+USAGE_LOCK = threading.Lock()
 SESSION_COOKIE = 'parley_session'
+DEV = os.environ.get('PARLEY_DEV') == '1'  # set by dev.py: pages reload themselves when static/ changes
 SESSION_DAYS = 90
 
 DEFAULT_CONFIG = {
@@ -47,31 +60,39 @@ DEFAULT_CONFIG = {
     'profile': {'name': '', 'job': '', 'city': '', 'goals': '', 'interests': ''},
     'level': 'B1', 'daily_work': 3, 'daily_life': 3,
     'live_check': True, 'tts_auto': True, 'voice': '', 'rate': 1.0,
-    'listening_mode': 'sometimes', 'listen_first': False, 'onboarded': False, 'brief_open': True,
+    'listening_mode': 'sometimes', 'listen_first': False, 'onboarded': False, 'onboarding_step': 0, 'brief_open': True,
+    'theme': 'paper', 'theme_custom': {},
+    'price_input': '', 'price_output': '',
     'tts_provider': 'deepseek', 'tts_base_url': 'https://api.deepseek.com', 'tts_api_key': '', 'tts_model': '',
     'tts_female': 'stella', 'tts_male': 'tide', 'tts_coach': 'stella', 'tts_tags': True, 'tts_default': 2,
+    'api_keys': {}, 'tts_api_keys': {},
 }
 TTS_DEFAULT_VERSION = 2  # bump when the default voice engine changes
 SECRETS = ('api_key', 'tts_api_key')
+# Keys are saved per service host, so switching service never sends one company's key to another,
+# and switching back finds the old key again. api_key / tts_api_key hold the key for the current host.
+KEY_STORES = {'api_key': ('api_keys', 'base_url'), 'tts_api_key': ('tts_api_keys', 'tts_base_url')}
+KEY_MAPS = {store for store, _ in KEY_STORES.values()}
 # Settings every user on this computer shares (one API account); everything else is per user.
 SHARED_KEYS = {'provider', 'base_url', 'api_key', 'model', 'analysis_model', 'extra', 'json_mode',
                'tts_provider', 'tts_base_url', 'tts_api_key', 'tts_model', 'tts_female', 'tts_male', 'tts_coach',
-               'tts_tags', 'tts_default'}
+               'tts_tags', 'tts_default', 'api_keys', 'tts_api_keys'}
 
 
 # ---------------------------------------------------------------- current user
-# Each request is handled on its own thread; the signed-in user is stored per thread.
+# Each request is handled on its own thread; the signed-in user lives in a context variable so that
+# helper threads started with contextvars.copy_context() (parallel scenario generation) see it too.
 # With no user set (scripts, tests) the single legacy database and config are used.
 
-_local = threading.local()
+_current_user = contextvars.ContextVar('parley_user', default=None)
 
 
 def current_user():
-    return getattr(_local, 'user', None)
+    return _current_user.get()
 
 
 def set_user(user):
-    _local.user = user
+    _current_user.set(user)
     if user:
         init_db()
 
@@ -127,7 +148,6 @@ def init_db():
     if path in _ready and path.exists():
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    _ready.add(path)
     with connect() as db:
         db.executescript('''
         CREATE TABLE IF NOT EXISTS scenarios (
@@ -148,7 +168,8 @@ def init_db():
           id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('mistake','expression')),
           conversation_id INTEGER REFERENCES conversations(id), data TEXT NOT NULL,
           error_type TEXT, saved INTEGER NOT NULL DEFAULT 1, deleted INTEGER NOT NULL DEFAULT 0,
-          stage INTEGER NOT NULL DEFAULT 0, due TEXT NOT NULL, created_at TEXT NOT NULL);
+          stage INTEGER NOT NULL DEFAULT 0, due TEXT NOT NULL, created_at TEXT NOT NULL,
+          origin TEXT NOT NULL DEFAULT 'debrief');
         CREATE TABLE IF NOT EXISTS reviews (
           id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id),
           result TEXT NOT NULL, reviewed_at TEXT NOT NULL, next_due TEXT NOT NULL);
@@ -161,15 +182,30 @@ def init_db():
           key TEXT PRIMARY KEY, data TEXT NOT NULL, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS series (
           id INTEGER PRIMARY KEY, data TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS usage_events (
+          id INTEGER PRIMARY KEY, kind TEXT NOT NULL DEFAULT 'llm', task TEXT, conversation_id INTEGER,
+          provider TEXT, model TEXT, prompt_tokens INTEGER NOT NULL DEFAULT 0,
+          cached_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0,
+          total_tokens INTEGER NOT NULL DEFAULT 0, chars INTEGER NOT NULL DEFAULT 0,
+          cost REAL, priced INTEGER NOT NULL DEFAULT 1,
+          estimated INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation_id, id);
         CREATE INDEX IF NOT EXISTS items_due ON items(due);
+        CREATE INDEX IF NOT EXISTS items_due_visible ON items(saved, deleted, due);
+        CREATE INDEX IF NOT EXISTS usage_events_created ON usage_events(created_at);
+        CREATE INDEX IF NOT EXISTS usage_events_conv ON usage_events(conversation_id);
+        CREATE INDEX IF NOT EXISTS messages_created ON messages(created_at);
+        CREATE INDEX IF NOT EXISTS reviews_at ON reviews(reviewed_at);
         ''')
         for table, col, decl in (('scenarios', 'series_id', 'INTEGER'), ('scenarios', 'episode_no', 'INTEGER'),
                                  ('scenarios', 'challenge', 'TEXT'), ('conversations', 'difficulty', 'INTEGER'),
                                  ('conversations', 'listening', 'INTEGER NOT NULL DEFAULT 0'), ('grammar_sessions', 'story', 'TEXT'),
-                                 ('messages', 'translation', 'TEXT')):
+                                 ('messages', 'translation', 'TEXT'), ('items', 'origin', "TEXT NOT NULL DEFAULT 'debrief'"),
+                                 ('usage_events', 'kind', "TEXT NOT NULL DEFAULT 'llm'"),
+                                 ('usage_events', 'chars', 'INTEGER NOT NULL DEFAULT 0')):
             if col not in {r['name'] for r in db.execute(f'PRAGMA table_info({table})')}:
                 db.execute(f'ALTER TABLE {table} ADD COLUMN {col} {decl}')
+    _ready.add(path)
 
 
 def read_json(path):
@@ -197,7 +233,22 @@ def load_config():
         if saved.get('tts_provider', 'browser') == 'browser':
             cfg.update({k: DEFAULT_CONFIG[k] for k in ('tts_provider', 'tts_base_url', 'tts_model', 'tts_female', 'tts_male', 'tts_coach')})
         cfg['tts_default'] = TTS_DEFAULT_VERSION
+    for secret, (store, url_key) in KEY_STORES.items():
+        keys = saved.get(store)
+        if not isinstance(keys, dict):
+            # Settings saved before keys were kept per host: the one key belongs to the address it was saved with.
+            keys = {}
+            legacy = str(saved.get(secret) or '').strip()
+            if legacy:
+                keys[key_scope(saved.get(url_key) or DEFAULT_CONFIG.get(url_key))] = legacy
+        cfg[store] = {str(k): str(v) for k, v in keys.items() if v}
+        cfg[secret] = cfg[store].get(key_scope(cfg.get(url_key)), '')
     return cfg
+
+
+def key_scope(url):
+    """Which saved key goes with a service address: its host name."""
+    return (urlparse(str(url or '')).hostname or '').lower()
 
 
 def tts_ready(cfg):
@@ -223,17 +274,20 @@ def write_json(path, obj):
 
 
 def save_config(cfg):
+    cfg = {k: v for k, v in cfg.items() if k not in SECRETS}  # keys live only in the per-host maps
     personal = user_settings_path()
     if not personal:
         return write_json(CONFIG, cfg)
     shared = read_json(CONFIG)
     shared.update({k: v for k, v in cfg.items() if k in SHARED_KEYS})
+    for name in SECRETS:
+        shared.pop(name, None)
     write_json(CONFIG, shared)
     write_json(personal, {k: v for k, v in cfg.items() if k not in SHARED_KEYS})
 
 
 def public_config(cfg):
-    out = {k: v for k, v in cfg.items() if k not in SECRETS}
+    out = {k: v for k, v in cfg.items() if k not in SECRETS and k not in KEY_MAPS}
     for name in SECRETS:
         key = cfg.get(name) or ''
         out[name + '_set'] = bool(key)
@@ -249,6 +303,276 @@ def public_config(cfg):
 def tags_active(cfg):
     model = (cfg.get('tts_model') or '').lower()
     return cfg.get('tts_provider') == 'elevenlabs' and bool(cfg.get('tts_tags')) and ('v3' in model or 'v4' in model)
+
+
+# ---------------------------------------------------------------- model usage
+
+def record_usage(event, conversation_id=None):
+    """Persist one provider-reported (or estimated) model call."""
+    try:
+        init_db()
+        cfg = load_config()
+        prompt = int(event.get('prompt_tokens') or 0)
+        completion = int(event.get('completion_tokens') or 0)
+        total = int(event.get('total_tokens') or prompt + completion)
+        cached = int(event.get('cached_tokens') or 0)
+        chars = int(event.get('chars') or 0)
+        kind = 'tts' if event.get('kind') == 'tts' else 'llm'
+        if kind == 'tts':
+            amount, price = pricing.tts_cost(cfg, event.get('provider'), event.get('model'), chars)
+        else:
+            amount, price = pricing.cost(cfg, event.get('provider'), event.get('model'), prompt, completion)
+        priced = 1 if price['priced'] else 0
+        with USAGE_LOCK:
+            with connect() as db:
+                db.execute('''INSERT INTO usage_events(kind, task, conversation_id, provider, model, prompt_tokens,
+                              cached_tokens, completion_tokens, total_tokens, chars, cost, priced, estimated, created_at)
+                              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                           (kind, str(event.get('task') or '')[:80], conversation_id, str(event.get('provider') or '')[:60],
+                            str(event.get('model') or '')[:160], prompt, cached, completion, total, chars, amount, priced,
+                            1 if event.get('estimated') else 0, now()))
+    except Exception as err:
+        if os.environ.get('PARLEY_LOG'):
+            print(f'[usage] {err}', flush=True)
+
+
+def request_conversation_id(path, data=None):
+    """Best-effort attribution of one API request to a conversation."""
+    m = re.match(r'^/api/conversations/(\d+)(?:/|$)', path or '')
+    if m:
+        return int(m.group(1))
+    m = re.match(r'^/api/messages/(\d+)(?:/|$)', path or '')
+    if m:
+        try:
+            with connect() as db:
+                row = db.execute('SELECT conversation_id FROM messages WHERE id=?', (int(m.group(1)),)).fetchone()
+                return row['conversation_id'] if row else None
+        except sqlite3.Error:
+            return None
+    return None
+
+
+def usage_totals(rows):
+    out = {'calls': 0, 'prompt_tokens': 0, 'cached_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0,
+           'chars': 0, 'cost': 0.0, 'priced_calls': 0, 'unpriced_calls': 0, 'estimated_calls': 0,
+           'llm_calls': 0, 'tts_calls': 0}
+    for r in rows:
+        out['calls'] += 1
+        for key in ('prompt_tokens', 'cached_tokens', 'completion_tokens', 'total_tokens', 'chars'):
+            out[key] += int(r[key] or 0)
+        out['tts_calls' if r['kind'] == 'tts' else 'llm_calls'] += 1
+        if r['priced']:
+            out['priced_calls'] += 1
+            out['cost'] += float(r['cost'] or 0)
+        else:
+            out['unpriced_calls'] += 1
+        out['estimated_calls'] += int(r['estimated'] or 0)
+    out['cost'] = round(out['cost'], 6)
+    return out
+
+
+def conversation_usage(db, cid):
+    rows = db.execute('SELECT * FROM usage_events WHERE conversation_id=? ORDER BY id', (cid,)).fetchall()
+    out = usage_totals(rows)
+    models = {}
+    tasks = {}
+    for r in rows:
+        key = (r['provider'] or '', r['model'] or '')
+        item = models.setdefault(key, {'provider': key[0], 'model': key[1], 'calls': 0,
+                                       'prompt_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0,
+                                       'chars': 0, 'cost': 0.0, 'unpriced_calls': 0})
+        item['calls'] += 1
+        item['prompt_tokens'] += int(r['prompt_tokens'] or 0)
+        item['completion_tokens'] += int(r['completion_tokens'] or 0)
+        item['total_tokens'] += int(r['total_tokens'] or 0)
+        item['chars'] += int(r['chars'] or 0)
+        if r['priced']:
+            item['cost'] += float(r['cost'] or 0)
+        else:
+            item['unpriced_calls'] += 1
+        task = r['task'] or 'other'
+        tasks.setdefault(task, {'task': task, 'total_tokens': 0, 'chars': 0})
+        tasks[task]['total_tokens'] += int(r['total_tokens'] or 0)
+        tasks[task]['chars'] += int(r['chars'] or 0)
+    out['models'] = sorted(models.values(), key=lambda x: -(x['total_tokens'] + x['chars']))
+    for item in out['models']:
+        item['cost'] = round(item['cost'], 6)
+    out['tasks'] = sorted(tasks.values(), key=lambda x: -(x['total_tokens'] + x['chars']))
+    out['price_note'] = pricing.PRICE_NOTE + ' ' + pricing.TTS_PRICE_NOTE
+    return out
+
+
+def usage_summary(db, days=30):
+    since = '' if not days else (today() - timedelta(days=max(0, days - 1))).isoformat()
+    where, args = ('WHERE created_at>=?', (since,)) if since else ('', ())
+    rows = db.execute(f'SELECT * FROM usage_events {where} ORDER BY id', args).fetchall()
+    totals = usage_totals(rows)
+    by_model, by_task = {}, {}
+    for r in rows:
+        key = (r['provider'] or '', r['model'] or '')
+        item = by_model.setdefault(key, {'provider': key[0], 'model': key[1], 'calls': 0,
+                                         'prompt_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0,
+                                         'chars': 0, 'cost': 0.0, 'priced_calls': 0, 'unpriced_calls': 0})
+        item['calls'] += 1
+        for field in ('prompt_tokens', 'completion_tokens', 'total_tokens', 'chars'):
+            item[field] += int(r[field] or 0)
+        if r['priced']:
+            item['priced_calls'] += 1
+            item['cost'] += float(r['cost'] or 0)
+        else:
+            item['unpriced_calls'] += 1
+        task = r['task'] or 'other'
+        t = by_task.setdefault(task, {'task': task, 'calls': 0, 'total_tokens': 0, 'chars': 0,
+                                      'cost': 0.0, 'unpriced_calls': 0})
+        t['calls'] += 1
+        t['total_tokens'] += int(r['total_tokens'] or 0)
+        t['chars'] += int(r['chars'] or 0)
+        if r['priced']:
+            t['cost'] += float(r['cost'] or 0)
+        else:
+            t['unpriced_calls'] += 1
+    models = sorted(by_model.values(), key=lambda x: -(x['total_tokens'] + x['chars']))
+    for item in models:
+        item['cost'] = round(item['cost'], 6)
+        if not item['priced_calls']:
+            item['cost'] = None
+    tasks = sorted(by_task.values(), key=lambda x: -(x['total_tokens'] + x['chars']))
+    for item in tasks:
+        item['cost'] = round(item['cost'], 6)
+
+    daily = {}
+    for r in rows:
+        day = (r['created_at'] or '')[:10]
+        d = daily.setdefault(day, {'date': day, 'calls': 0, 'total_tokens': 0, 'chars': 0,
+                                   'cost': 0.0, 'unpriced_calls': 0})
+        d['calls'] += 1
+        d['total_tokens'] += int(r['total_tokens'] or 0)
+        d['chars'] += int(r['chars'] or 0)
+        if r['priced']:
+            d['cost'] += float(r['cost'] or 0)
+        else:
+            d['unpriced_calls'] += 1
+    by_day = []
+    if days:
+        start = today() - timedelta(days=max(0, days - 1))
+        for i in range(days):
+            key = (start + timedelta(days=i)).isoformat()
+            by_day.append(daily.get(key, {'date': key, 'calls': 0, 'total_tokens': 0, 'chars': 0,
+                                          'cost': 0.0, 'unpriced_calls': 0}))
+    else:
+        by_day = [daily[k] for k in sorted(daily)]
+    for d in by_day:
+        d['cost'] = round(d['cost'], 6)
+
+    recent = []
+    for r in db.execute(f'SELECT * FROM usage_events {where} ORDER BY id DESC LIMIT 20', args):
+        recent.append({'id': r['id'], 'task': r['task'], 'conversation_id': r['conversation_id'],
+                       'provider': r['provider'], 'model': r['model'], 'prompt_tokens': r['prompt_tokens'],
+                       'completion_tokens': r['completion_tokens'], 'total_tokens': r['total_tokens'],
+                       'chars': r['chars'], 'kind': r['kind'],
+                       'cost': (float(r['cost']) if r['priced'] and r['cost'] is not None else None),
+                       'priced': bool(r['priced']), 'estimated': bool(r['estimated']), 'created_at': r['created_at']})
+    titles = {}
+    cids = [r['conversation_id'] for r in recent if r['conversation_id']]
+    if cids:
+        marks = ','.join('?' * len(cids))
+        for r in db.execute(f'''SELECT c.id, s.data FROM conversations c JOIN scenarios s ON s.id=c.scenario_id
+                                WHERE c.id IN ({marks})''', cids):
+            sc = json.loads(r['data'])
+            titles[r['id']] = {'title': sc.get('title'), 'title_zh': sc.get('title_zh')}
+    for r in recent:
+        r.update(titles.get(r['conversation_id']) or {})
+    per_conv = {}
+    for r in rows:
+        if not r['conversation_id']:
+            continue
+        c = per_conv.setdefault(r['conversation_id'], {'conversation_id': r['conversation_id'], 'calls': 0, 'total_tokens': 0,
+                                                       'chars': 0, 'cost': 0.0, 'unpriced_calls': 0})
+        c['calls'] += 1
+        c['total_tokens'] += int(r['total_tokens'] or 0)
+        c['chars'] += int(r['chars'] or 0)
+        if r['priced']:
+            c['cost'] += float(r['cost'] or 0)
+        else:
+            c['unpriced_calls'] += 1
+    top = sorted(per_conv.values(), key=lambda c: (-c['cost'], -(c['total_tokens'] + c['chars'])))[:8]
+    if top:
+        marks = ','.join('?' * len(top))
+        info = {r['id']: r for r in db.execute(f'''SELECT c.id, c.day, c.status, s.data FROM conversations c
+                                                   JOIN scenarios s ON s.id=c.scenario_id WHERE c.id IN ({marks})''',
+                                               [c['conversation_id'] for c in top])}
+        for c in top:
+            c['cost'] = round(c['cost'], 6)
+            row = info.get(c['conversation_id'])
+            if row:
+                sc = json.loads(row['data'])
+                c.update(title=sc.get('title'), title_zh=sc.get('title_zh'), day=row['day'], status=row['status'])
+    return {'days': days, 'since': since, 'currency': 'CNY', 'totals': totals, 'by_model': models,
+            'by_task': tasks, 'by_day': by_day, 'recent': recent, 'top_conversations': top,
+            'price_note': pricing.PRICE_NOTE + ' ' + pricing.TTS_PRICE_NOTE}
+
+
+THEME_COLORS = {
+    'paper': '#F8F7F4', 'sheet': '#FFFFFF', 'ink': '#1B1B1A', 'muted': '#8E8C86',
+    'accent': '#1B1B1A', 'rule': '#E6E4DF', 'gold': '#9A7B4F', 'wrong': '#B0533E', 'right': '#4E7559',
+}
+
+
+def _hex(value, fallback):
+    value = str(value or '').strip()
+    if re.fullmatch(r'#[0-9a-fA-F]{6}', value):
+        return value.upper()
+    return fallback
+
+
+def _rgb(hex_color):
+    return tuple(int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def _mix(a, b, ratio):
+    ar, ag, ab = _rgb(a)
+    br, bg, bb = _rgb(b)
+    return '#%02X%02X%02X' % (round(ar * ratio + br * (1 - ratio)),
+                              round(ag * ratio + bg * (1 - ratio)),
+                              round(ab * ratio + bb * (1 - ratio)))
+
+
+def _luminance(hex_color):
+    parts = []
+    for value in _rgb(hex_color):
+        value /= 255
+        parts.append(value / 12.92 if value <= .03928 else ((value + .055) / 1.055) ** 2.4)
+    return .2126 * parts[0] + .7152 * parts[1] + .0722 * parts[2]
+
+
+def _contrast(a, b):
+    la, lb = _luminance(a), _luminance(b)
+    return (max(la, lb) + .05) / (min(la, lb) + .05)
+
+
+def clean_theme(raw):
+    colors = raw.get('colors') if isinstance(raw.get('colors'), dict) else {}
+    c = {k: _hex(colors.get(k), v) for k, v in THEME_COLORS.items()}
+    if _contrast(c['ink'], c['paper']) < 4.5 or _contrast(c['ink'], c['sheet']) < 4.5:
+        raise ApiError('生成的主题正文对比度不足，请换一种描述再试。', 502)
+    if _contrast(c['muted'], c['paper']) < 2.8:
+        raise ApiError('生成的主题弱化文字太浅，请换一种描述再试。', 502)
+    sheet2 = _mix(c['sheet'], c['paper'], .55)
+    ink2 = _mix(c['ink'], c['paper'], .78)
+    rule2 = _mix(c['rule'], c['paper'], .55)
+    tokens = {
+        'paper': c['paper'], 'sheet': c['sheet'], 'sheet2': sheet2,
+        'ink': c['ink'], 'ink2': ink2, 'muted': c['muted'],
+        'rule': c['rule'], 'rule2': rule2, 'accent': c['accent'],
+        'accentSoft': _mix(c['accent'], c['paper'], .12), 'gold': c['gold'],
+        'wrong': c['wrong'], 'wrongSoft': _mix(c['wrong'], c['paper'], .14),
+        'right': c['right'], 'rightSoft': _mix(c['right'], c['paper'], .14),
+        'stage': c['paper'], 'stage2': c['sheet'], 'stage3': sheet2,
+        'stageInk': c['ink'], 'stageInk2': ink2, 'stageMuted': c['muted'],
+        'stageLine': c['rule'], 'wave': c['ink'],
+    }
+    return {'name_zh': str(raw.get('name_zh') or '自定义主题')[:40],
+            'description_zh': str(raw.get('description_zh') or '')[:160], 'tokens': tokens}
 
 
 def speaker_for(db, cid):
@@ -316,6 +640,7 @@ def get_conversation(db, cid):
     if conv['debrief']:
         conv['items'] = [item_row(r) for r in db.execute(
             'SELECT * FROM items WHERE conversation_id=? AND deleted=0 ORDER BY id', (cid,))]
+    conv['usage'] = conversation_usage(db, cid)
     return conv
 
 
@@ -335,11 +660,19 @@ def weak_types(db, days=21, limit=3):
     return [prompts.ERROR_TYPES.get(r['error_type'], r['error_type']) + f' ({r["error_type"]})' for r in rows]
 
 
-def generate_scenarios(cfg, custom=None, replace=False, challenge=None):
+def _generate_batch(cfg, weak, avoid, work, life, custom=None):
+    msgs = prompts.scenario_messages(cfg['profile'], cfg.get('level', 'B1'), work, life, weak, avoid, custom)
+    raw = llm.complete_json(cfg, msgs, temperature=0.9, task='scenario_custom' if custom else 'scenarios')
+    return [s for s in (prompts.clean_scenario(x) for x in raw.get('scenarios') or []) if s]
+
+
+def generate_scenarios(cfg, custom=None, replace=False, challenge=None, progress=None):
+    report = progress or (lambda *_: None)
     lock = gen_lock()
     if not lock.acquire(timeout=1):
         raise ApiError('正在生成中，请稍候', 409)
     try:
+        report(8, '正在读取你的学习记录')
         with connect() as db:
             day = today().isoformat()
             avoid = [json.loads(r['data'])['title'] for r in db.execute(
@@ -350,11 +683,28 @@ def generate_scenarios(cfg, custom=None, replace=False, challenge=None):
             if studying:
                 weak.append('topics the learner is currently studying, give them natural chances to use these: ' + '; '.join(studying))
         work, life = int(cfg.get('daily_work', 3)), int(cfg.get('daily_life', 3))
-        msgs = prompts.scenario_messages(cfg['profile'], cfg.get('level', 'B1'), work, life, weak, avoid, custom)
-        raw = llm.complete_json(cfg, msgs, temperature=0.9, task='scenario_custom' if custom else 'scenarios')
-        scenarios = [s for s in (prompts.clean_scenario(x) for x in raw.get('scenarios') or []) if s]
+        scenarios = []
+        if not custom and not challenge and work > 0 and life > 0:
+            report(18, '正在同时编排工作场景和生活场景')
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                ctx = contextvars.copy_context()
+                jobs = [pool.submit(ctx.copy().run, _generate_batch, cfg, weak, avoid, work, 0),
+                        pool.submit(ctx.copy().run, _generate_batch, cfg, weak, avoid, 0, life)]
+                try:
+                    for job in jobs:
+                        scenarios.extend(job.result())
+                except Exception:
+                    # Some providers dislike two simultaneous requests; fall back to one call.
+                    scenarios = []
+        if not scenarios:
+            report(22, '正在编排今天的场景')
+            scenarios = _generate_batch(cfg, weak, avoid, work, life, custom)
+        seen = set()
+        scenarios = [s for s in scenarios if not (s.get('title', '').lower() in seen or seen.add(s.get('title', '').lower()))]
+        report(72, '正在检查场景是否符合你的水平')
         if not scenarios:
             raise ApiError('模型没有返回可用的场景，请重试。', 502)
+        report(84, '正在保存场景')
         with connect() as db:
             if replace and not custom:
                 db.execute('''DELETE FROM scenarios WHERE day=? AND custom=0 AND series_id IS NULL AND challenge IS NULL
@@ -366,9 +716,86 @@ def generate_scenarios(cfg, custom=None, replace=False, challenge=None):
                 cur = db.execute('INSERT INTO scenarios(day, category, data, custom, created_at, challenge) VALUES (?,?,?,?,?,?)',
                                  (day, s['category'], json.dumps(s, ensure_ascii=False), 1 if custom and not challenge else 0, now(), challenge))
                 ids.append(cur.lastrowid)
+        report(100, '今天的场景准备好了')
         return ids
     finally:
         lock.release()
+
+
+def _job_view(job):
+    return {k: job.get(k) for k in ('id', 'status', 'stage', 'progress', 'message', 'created', 'finished', 'error', 'created_count')}
+
+
+def find_generation_job(job_id):
+    user = current_user()
+    uid = user['id'] if user else 0
+    with GENERATION_JOBS_LOCK:
+        job = GENERATION_JOBS.get(job_id)
+        if not job or job['user_id'] != uid:
+            return None
+        return _job_view(job)
+
+
+def start_generation_job(cfg, replace=False):
+    user = current_user()
+    uid = user['id'] if user else 0
+    with GENERATION_JOBS_LOCK:
+        for job in GENERATION_JOBS.values():
+            if job['user_id'] == uid and job['status'] in ('queued', 'running'):
+                return _job_view(job)
+        job_id = secrets.token_hex(8)
+        job = {'id': job_id, 'user_id': uid, 'status': 'queued', 'stage': 'queued', 'progress': 0,
+               'message': '排队中', 'created': now(), 'finished': None, 'error': None, 'created_count': 0,
+               'replace': bool(replace)}
+        GENERATION_JOBS[job_id] = job
+    thread = threading.Thread(target=_run_generation_job, args=(job_id, cfg, user, bool(replace)), daemon=True)
+    thread.start()
+    return _job_view(job)
+
+
+def _run_generation_job(job_id, cfg, user, replace):
+    try:
+        set_user(user)
+        with GENERATION_JOBS_LOCK:
+            job = GENERATION_JOBS.get(job_id)
+            if job:
+                job['status'] = 'running'
+                job['stage'] = 'profile'
+                job['message'] = '正在读取你的学习记录'
+                job['progress'] = 5
+
+        def progress(pct, message):
+            with GENERATION_JOBS_LOCK:
+                job = GENERATION_JOBS.get(job_id)
+                if job:
+                    job['progress'] = max(0, min(100, int(pct)))
+                    job['message'] = message
+                    job['stage'] = {8: 'profile', 18: 'generating', 22: 'generating', 72: 'validating',
+                                    84: 'saving', 100: 'done'}.get(int(pct), job['stage'])
+
+        with llm.capture_usage(lambda event: record_usage(event, None)):
+            ids = generate_scenarios(cfg, replace=replace, progress=progress)
+        with GENERATION_JOBS_LOCK:
+            job = GENERATION_JOBS.get(job_id)
+            if job:
+                job.update(status='done', stage='done', progress=100, message='今天的场景准备好了',
+                           finished=now(), created_count=len(ids))
+    except Exception as err:
+        with GENERATION_JOBS_LOCK:
+            job = GENERATION_JOBS.get(job_id)
+            if job:
+                job.update(status='error', stage='error', message='生成失败', finished=now(), error=str(err))
+    finally:
+        set_user(None)
+        cutoff = time.time() - 3600
+        with GENERATION_JOBS_LOCK:
+            for key, job in list(GENERATION_JOBS.items()):
+                if job['status'] in ('done', 'error') and job['finished']:
+                    try:
+                        if datetime.fromisoformat(job['finished']).timestamp() < cutoff:
+                            GENERATION_JOBS.pop(key, None)
+                    except ValueError:
+                        pass
 
 
 def topic_scores(db):
@@ -504,17 +931,68 @@ def schedule(stage, result):
     return new_stage, (today() + timedelta(days=days)).isoformat()
 
 
+@contextmanager
+def finishing(cid):
+    """Only one debrief per conversation at a time; a second request gets a clear answer instead of a second model call."""
+    user = current_user()
+    key = (user['id'] if user else 0, cid)
+    with FINISHING_LOCK:
+        if key in FINISHING:
+            raise ApiError('这场对话正在复盘，请稍候。', 409)
+        FINISHING.add(key)
+    try:
+        yield
+    finally:
+        with FINISHING_LOCK:
+            FINISHING.discard(key)
+
+
+def is_finishing(cid):
+    user = current_user()
+    with FINISHING_LOCK:
+        return (user['id'] if user else 0, cid) in FINISHING
+
+
+def finish_conversation(cfg, cid):
+    """Write the debrief for one conversation (the slow model call) and save it."""
+    with connect() as db:
+        conv = get_conversation(db, cid)  # fresh: another request may have finished it a moment ago
+    if conv['status'] == 'done' and conv.get('debrief'):
+        return conv
+    sc, msgs = conv['scenario'], conv['messages']
+    previous = None
+    with connect() as db:
+        prev = db.execute('''SELECT c.id FROM conversations c JOIN debriefs d ON d.conversation_id=c.id
+                             WHERE c.scenario_id=? AND c.id<? ORDER BY c.id DESC LIMIT 1''', (sc['id'], cid)).fetchone()
+        if prev:
+            previous = get_conversation(db, prev['id'])
+    raw = llm.complete_json(cfg, prompts.debrief_messages(sc, cfg['level'], msgs, previous), temperature=0.3,
+                            task='debrief', model=cfg.get('analysis_model') or None, timeout=240)
+    data = prompts.clean_debrief(raw)
+    if previous:
+        data['previous'] = {'conversation_id': previous['id'], 'scores': previous['debrief']['scores'],
+                            'difficulty': previous.get('difficulty')}
+    else:
+        data.pop('progress', None)
+    with connect() as db:
+        save_debrief(db, cid, data)
+        return get_conversation(db, cid)
+
+
 def save_debrief(db, cid, data):
     db.execute('INSERT OR REPLACE INTO debriefs(conversation_id, data, created_at) VALUES (?,?,?)',
                (cid, json.dumps(data, ensure_ascii=False), now()))
-    db.execute('DELETE FROM items WHERE conversation_id=? AND id NOT IN (SELECT item_id FROM reviews)', (cid,))
+    db.execute('''DELETE FROM items WHERE conversation_id=? AND COALESCE(origin, 'debrief')='debrief'
+                  AND id NOT IN (SELECT item_id FROM reviews)''', (cid,))
     tomorrow = (today() + timedelta(days=1)).isoformat()
     for c in data['corrections']:
-        db.execute('''INSERT INTO items(kind, conversation_id, data, error_type, saved, due, created_at)
-                      VALUES ('mistake',?,?,?,1,?,?)''', (cid, json.dumps(c, ensure_ascii=False), c['type'], tomorrow, now()))
+        db.execute('''INSERT INTO items(kind, conversation_id, data, error_type, saved, due, created_at, origin)
+                      VALUES ('mistake',?,?,?,1,?,?, 'debrief')''',
+                   (cid, json.dumps(c, ensure_ascii=False), c['type'], tomorrow, now()))
     for e in data['expressions']:
-        db.execute('''INSERT INTO items(kind, conversation_id, data, saved, due, created_at)
-                      VALUES ('expression',?,?,0,?,?)''', (cid, json.dumps(e, ensure_ascii=False), tomorrow, now()))
+        db.execute('''INSERT INTO items(kind, conversation_id, data, saved, due, created_at, origin)
+                      VALUES ('expression',?,?,0,?,?, 'debrief')''',
+                   (cid, json.dumps(e, ensure_ascii=False), tomorrow, now()))
     db.execute("UPDATE conversations SET status='done', finished_at=? WHERE id=?", (now(), cid))
 
 
@@ -543,15 +1021,61 @@ def stats(db):
     errors = {r['error_type']: r['n'] for r in db.execute(
         '''SELECT error_type, COUNT(*) n FROM items WHERE kind='mistake' AND deleted=0 AND created_at>=?
            GROUP BY error_type ORDER BY n DESC''', (since,))}
-    activity = {}
-    for r in db.execute('''SELECT substr(created_at,1,10) d, COUNT(*) n FROM messages WHERE role='user'
-                           AND created_at>=? GROUP BY d''', ((today() - timedelta(days=83)).isoformat(),)):
-        activity[r['d']] = r['n']
     words = sum(len(re.findall(r"[A-Za-z']+", r['content'])) for r in db.execute(
         "SELECT content FROM messages WHERE role='user'"))
     reviewed = db.execute('SELECT COUNT(*) FROM reviews').fetchone()[0]
     return {'streak': streak(active), 'days': len(active), 'sessions': sessions, 'errors': errors,
-            'activity': activity, 'words': words, 'reviewed': reviewed}
+            'words': words, 'reviewed': reviewed}
+
+
+def calendar_month(db, month=None):
+    """Everything practised in one calendar month, day by day."""
+    if month and re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])', month):
+        first = date(int(month[:4]), int(month[5:]), 1)
+    else:
+        first = today().replace(day=1)
+    nxt = (first.replace(day=28) + timedelta(days=4)).replace(day=1)
+    lo, hi = first.isoformat(), nxt.isoformat()
+    days = {}
+
+    def day(key):
+        return days.setdefault(key, {'sentences': 0, 'conversations': [], 'reviews': 0, 'grammar': 0})
+
+    for r in db.execute('''SELECT substr(created_at,1,10) d, COUNT(*) n FROM messages
+                           WHERE role='user' AND created_at>=? AND created_at<? GROUP BY d''', (lo, hi)):
+        day(r['d'])['sentences'] = r['n']
+    for r in db.execute('''SELECT substr(reviewed_at,1,10) d, COUNT(*) n FROM reviews
+                           WHERE reviewed_at>=? AND reviewed_at<? GROUP BY d''', (lo, hi)):
+        day(r['d'])['reviews'] = r['n']
+    for r in db.execute('''SELECT substr(finished_at,1,10) d, COUNT(*) n FROM grammar_sessions
+                           WHERE finished_at>=? AND finished_at<? GROUP BY d''', (lo, hi)):
+        day(r['d'])['grammar'] = r['n']
+    for r in db.execute('''SELECT c.id, c.day, c.status, c.difficulty, s.data sdata, d.data ddata,
+                                  (SELECT COUNT(*) FROM messages WHERE conversation_id=c.id AND role='user') turns
+                           FROM conversations c JOIN scenarios s ON s.id=c.scenario_id
+                           LEFT JOIN debriefs d ON d.conversation_id=c.id
+                           WHERE c.day>=? AND c.day<? ORDER BY c.id''', (lo, hi)):
+        if not r['turns'] and r['status'] != 'done':
+            continue  # opened but never spoken in: not practice
+        sc = json.loads(r['sdata'])
+        day(r['day'])['conversations'].append({
+            'id': r['id'], 'status': r['status'], 'title': sc.get('title'), 'title_zh': sc.get('title_zh'),
+            'category': sc.get('category'), 'partner': (sc.get('partner') or {}).get('name'), 'turns': r['turns'],
+            'difficulty': r['difficulty'], 'episode': sc.get('episode'),
+            'scores': json.loads(r['ddata'])['scores'] if r['ddata'] else None})
+    starts = [r[0] for r in (
+        db.execute("SELECT MIN(created_at) FROM messages WHERE role='user'").fetchone(),
+        db.execute('SELECT MIN(reviewed_at) FROM reviews').fetchone(),
+        db.execute('SELECT MIN(finished_at) FROM grammar_sessions').fetchone()) if r[0]]
+    practised = [d for d, v in days.items() if v['sentences']]
+    return {
+        'month': first.strftime('%Y-%m'), 'today': today().isoformat(),
+        'first_month': min(starts)[:7] if starts else today().strftime('%Y-%m'),
+        'days': days,
+        'summary': {'practice_days': len(practised), 'sentences': sum(v['sentences'] for v in days.values()),
+                    'conversations': sum(1 for v in days.values() for c in v['conversations'] if c['status'] == 'done'),
+                    'reviews': sum(v['reviews'] for v in days.values()), 'grammar': sum(v['grammar'] for v in days.values())},
+    }
 
 
 def due_items(db, limit=30):
@@ -574,6 +1098,12 @@ def body_text(data, key, limit=2000, required=True):
 
 def api_get(path, query):
     cfg = load_config()
+    m = re.fullmatch(r'/api/jobs/([a-f0-9]+)', path)
+    if m:
+        job = find_generation_job(m.group(1))
+        if not job:
+            raise ApiError('生成任务不存在', 404)
+        return job
     with connect() as db:
         if path == '/api/today':
             day = today().isoformat()
@@ -631,15 +1161,29 @@ def api_get(path, query):
         if path == '/api/history':
             out = []
             for r in db.execute('''SELECT c.*, s.data sdata, d.data ddata,
-                                   (SELECT COUNT(*) FROM messages WHERE conversation_id=c.id AND role='user') turns
+                                   (SELECT COUNT(*) FROM messages WHERE conversation_id=c.id AND role='user') turns,
+                                   (SELECT COALESCE(SUM(total_tokens), 0) FROM usage_events WHERE conversation_id=c.id) tokens,
+                                   (SELECT COALESCE(SUM(chars), 0) FROM usage_events WHERE conversation_id=c.id) chars,
+                                   (SELECT COALESCE(SUM(cost), 0) FROM usage_events WHERE conversation_id=c.id AND priced=1) cost,
+                                   (SELECT COUNT(*) FROM usage_events WHERE conversation_id=c.id AND priced=0) unpriced
                                    FROM conversations c JOIN scenarios s ON s.id=c.scenario_id
                                    LEFT JOIN debriefs d ON d.conversation_id=c.id ORDER BY c.id DESC LIMIT 300'''):
                 sc = json.loads(r['sdata'])
                 out.append({'id': r['id'], 'day': r['day'], 'status': r['status'], 'turns': r['turns'], 'episode': sc.get('episode'),
                             'difficulty': r['difficulty'],
                             'title': sc['title'], 'title_zh': sc['title_zh'], 'category': sc['category'],
-                            'partner': sc['partner'], 'scores': json.loads(r['ddata'])['scores'] if r['ddata'] else None})
+                            'partner': sc['partner'], 'scores': json.loads(r['ddata'])['scores'] if r['ddata'] else None,
+                            'tokens': r['tokens'], 'chars': r['chars'], 'cost': round(float(r['cost'] or 0), 6),
+                            'unpriced': r['unpriced']})
             return {'conversations': out}
+        if path == '/api/usage/summary':
+            q = parse_qs(query or '')
+            try:
+                days = int((q.get('days') or ['30'])[0])
+            except (TypeError, ValueError):
+                days = 30
+            days = 0 if days <= 0 else min(days, 365)
+            return usage_summary(db, days)
         if path == '/api/review':
             return {'items': due_items(db), 'total': len(due_items(db, 1000))}
         if path == '/api/items':
@@ -647,58 +1191,90 @@ def api_get(path, query):
                 'SELECT * FROM items WHERE deleted=0 ORDER BY id DESC LIMIT 2000')], 'error_types': prompts.ERROR_TYPES}
         if path == '/api/stats':
             return {**stats(db), 'error_types': prompts.ERROR_TYPES}
+        if path == '/api/calendar':
+            return calendar_month(db, (parse_qs(query or '').get('month') or [''])[0])
     raise ApiError('Not found', 404)
 
 
 def api_post(path, data):
+    """Run a POST with usage attribution for the whole request."""
+    cid = request_conversation_id(path, data)
+    with llm.capture_usage(lambda event: record_usage(event, cid)):
+        return _api_post(path, data)
+
+
+def _api_post(path, data):
     cfg = load_config()
     if path == '/api/settings':
-        allowed = set(DEFAULT_CONFIG) - {'profile'}
-        old_tts = cfg.get('tts_provider')
-        for k, v in data.items():
-            if k in SECRETS:
-                if isinstance(v, str) and v.strip():
-                    cfg[k] = v.strip()
-            elif k == 'clear_api_key' and v:
-                cfg['api_key'] = ''
-            elif k == 'clear_tts_api_key' and v:
-                cfg['tts_api_key'] = ''
-            elif k == 'profile' and isinstance(v, dict):
-                cfg['profile'].update({pk: str(pv)[:300] for pk, pv in v.items() if pk in DEFAULT_CONFIG['profile']})
-            elif k in allowed:
-                cfg[k] = v
-        if cfg['provider'] not in llm.PRESETS:
-            raise ApiError('未知的服务商')
-        if cfg['tts_provider'] not in tts.PRESETS:
-            raise ApiError('未知的语音服务')
-        if cfg['tts_provider'] != old_tts and not (data.get('tts_api_key') or '').strip():
-            cfg['tts_api_key'] = ''  # never send one company's key to another
-        try:
-            cfg['rate'] = max(0.6, min(1.4, float(cfg.get('rate') or 1)))
-        except (TypeError, ValueError):
-            cfg['rate'] = 1.0
-        if cfg.get('listening_mode') not in ('off', 'sometimes', 'always'):
-            cfg['listening_mode'] = 'sometimes'
-        if cfg.get('level') not in prompts.LEVELS:
-            cfg['level'] = 'B1'
-        for k in ('daily_work', 'daily_life'):
+        with CONFIG_LOCK:
+            cfg = load_config()
+            allowed = set(DEFAULT_CONFIG) - {'profile'} - set(SECRETS) - KEY_MAPS
+            for k, v in data.items():
+                if k == 'profile' and isinstance(v, dict):
+                    cfg['profile'].update({pk: str(pv)[:300] for pk, pv in v.items() if pk in DEFAULT_CONFIG['profile']})
+                elif k == 'theme_custom' and isinstance(v, dict):
+                    cfg[k] = v
+                elif k in allowed:
+                    cfg[k] = v
+            if cfg['provider'] not in llm.PRESETS:
+                raise ApiError('未知的服务商')
+            if cfg['tts_provider'] not in tts.PRESETS:
+                raise ApiError('未知的语音服务')
+            # A key typed in now belongs to the address being saved with it; the current key is the one
+            # saved for the current address (so a changed service never inherits another company's key).
+            for secret, (store, url_key) in KEY_STORES.items():
+                scope = key_scope(cfg.get(url_key))
+                keys = dict(cfg.get(store) or {})
+                new = data.get(secret)
+                if isinstance(new, str) and new.strip():
+                    keys[scope] = new.strip()
+                if data.get('clear_' + secret):
+                    keys.pop(scope, None)
+                cfg[store] = keys
+                cfg[secret] = keys.get(scope, '')
             try:
-                cfg[k] = max(0, min(5, int(cfg[k])))
+                cfg['rate'] = max(0.6, min(1.4, float(cfg.get('rate') or 1)))
             except (TypeError, ValueError):
-                cfg[k] = 3
-        if cfg['daily_work'] + cfg['daily_life'] == 0:
-            cfg['daily_work'] = 1
-        if (cfg.get('extra') or '').strip():
-            try:
-                if not isinstance(json.loads(cfg['extra']), dict):
-                    raise ValueError
-            except ValueError:
-                raise ApiError('“额外请求参数”必须是 JSON 对象，例如 {"thinking": {"type": "disabled"}}')
-        save_config(cfg)
-        return public_config(cfg)
+                cfg['rate'] = 1.0
+            for k in ('price_input', 'price_output'):
+                raw = str(cfg.get(k) or '').strip()
+                if not raw:
+                    cfg[k] = ''
+                    continue
+                try:
+                    cfg[k] = max(0.0, float(raw))
+                except (TypeError, ValueError):
+                    cfg[k] = ''
+            if cfg.get('listening_mode') not in ('off', 'sometimes', 'always'):
+                cfg['listening_mode'] = 'sometimes'
+            if cfg.get('level') not in prompts.LEVELS:
+                cfg['level'] = 'B1'
+            if cfg.get('theme') not in ('paper', 'warm', 'ink', 'contrast', 'system', 'custom'):
+                cfg['theme'] = 'paper'
+            for k in ('daily_work', 'daily_life'):
+                try:
+                    cfg[k] = max(0, min(5, int(cfg[k])))
+                except (TypeError, ValueError):
+                    cfg[k] = 3
+            if cfg['daily_work'] + cfg['daily_life'] == 0:
+                cfg['daily_work'] = 1
+            if (cfg.get('extra') or '').strip():
+                try:
+                    if not isinstance(json.loads(cfg['extra']), dict):
+                        raise ValueError
+                except ValueError:
+                    raise ApiError('“额外请求参数”必须是 JSON 对象，例如 {"thinking": {"type": "disabled"}}')
+            save_config(cfg)
+            return public_config(cfg)
     if path == '/api/settings/test':
         text = llm.complete(cfg, [{'role': 'user', 'content': 'Reply with exactly: Ready.'}], temperature=0, task='test', timeout=40)
         return {'ok': True, 'reply': text.strip()[:200], 'model': cfg.get('model')}
+    if path == '/api/theme/generate':
+        prompt = body_text(data, 'prompt', 500)
+        if not prompt:
+            raise ApiError('先描述一下想要的主题。')
+        raw = llm.complete_json(cfg, prompts.theme_messages(prompt), temperature=0.7, task='theme', timeout=60)
+        return {'theme': clean_theme(raw)}
     if path == '/api/tts/voices':
         try:
             return tts.list_voices(cfg)
@@ -793,6 +1369,8 @@ def api_post(path, data):
     if path == '/api/today/generate':
         ids = generate_scenarios(cfg, replace=bool(data.get('replace')))
         return {'created': len(ids)}
+    if path == '/api/today/generate/async':
+        return start_generation_job(cfg, replace=bool(data.get('replace')))
     if path == '/api/scenarios/custom':
         ids = generate_scenarios(cfg, custom=body_text(data, 'description', 1000))
         return {'scenario_id': ids[0]}
@@ -868,25 +1446,12 @@ def api_post(path, data):
             diff = data.get('difficulty') if data.get('difficulty') in (1, 2, 3) else conv.get('difficulty')
             with connect() as db:
                 return {'id': new_conversation(db, sc, diff, bool(conv.get('listening')))}
+        if conv['status'] == 'done' and conv.get('debrief'):
+            return conv  # already reviewed (e.g. a second tab or a retried request): keep the existing debrief
         if not any(x['role'] == 'user' for x in msgs):
             raise ApiError('至少说一句再结束，复盘才有内容。')
-        previous = None
-        with connect() as db:
-            prev = db.execute('''SELECT c.id FROM conversations c JOIN debriefs d ON d.conversation_id=c.id
-                                 WHERE c.scenario_id=? AND c.id<? ORDER BY c.id DESC LIMIT 1''', (sc['id'], cid)).fetchone()
-            if prev:
-                previous = get_conversation(db, prev['id'])
-        raw = llm.complete_json(cfg, prompts.debrief_messages(sc, cfg['level'], msgs, previous), temperature=0.3,
-                                task='debrief', model=cfg.get('analysis_model') or None, timeout=240)
-        data = prompts.clean_debrief(raw)
-        if previous:
-            data['previous'] = {'conversation_id': previous['id'], 'scores': previous['debrief']['scores'],
-                                'difficulty': previous.get('difficulty')}
-        else:
-            data.pop('progress', None)
-        with connect() as db:
-            save_debrief(db, cid, data)
-            return get_conversation(db, cid)
+        with finishing(cid):
+            return finish_conversation(cfg, cid)
 
     m = re.fullmatch(r'/api/messages/(\d+)/check', path)
     if m:
@@ -978,45 +1543,97 @@ def api_post(path, data):
     raise ApiError('Not found', 404)
 
 
+END_MARK = '[[END]]'
+CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+
+
+class ClientGone(Exception):
+    """The browser closed the stream (page left, tab closed, network dropped)."""
+
+
+def visible_reply(raw, final=False):
+    """Text of the partner's reply that is safe to show: without the end marker and, while streaming,
+    without a trailing fragment that might still turn into the marker (so sent text never needs retracting)."""
+    text = raw.replace(END_MARK, '')
+    if not final:
+        for n in range(len(END_MARK) - 1, 0, -1):
+            if text.endswith(END_MARK[:n]):
+                return text[:-n]
+    return text
+
+
 def stream_reply(handler, cid, text):
-    """Save the learner's line, then stream the partner's reply as server-sent events."""
+    """Save the learner's line, then stream the partner's reply as server-sent events.
+
+    Each delta event carries only the new text; the done event carries the whole reply."""
     cfg = load_config()
     with connect() as db:
         conv = get_conversation(db, cid)
         if conv['status'] != 'active':
             raise ApiError('这场对话已经结束。可以选择“再练一次”。')
+        if is_finishing(cid):
+            raise ApiError('这场对话正在复盘，不能再继续说了。', 409)
         cur = db.execute("INSERT INTO messages(conversation_id, role, content, created_at) VALUES (?, 'user', ?, ?)",
                          (cid, text, now()))
         user_id = cur.lastrowid
         msgs = history(db, cid)
-    handler.send_response(200)
-    handler.send_header('Content-Type', 'text/event-stream; charset=utf-8')
-    handler.send_header('Cache-Control', 'no-store')
-    handler.send_header('Connection', 'close')
-    handler.end_headers()
+
+    def drop_user_line():
+        with connect() as db:
+            db.execute('DELETE FROM messages WHERE id=?', (user_id,))
 
     def emit(obj):
-        handler.wfile.write(('data: ' + json.dumps(obj, ensure_ascii=False) + '\n\n').encode('utf-8'))
-        handler.wfile.flush()
+        try:
+            handler.wfile.write(('data: ' + json.dumps(obj, ensure_ascii=False) + '\n\n').encode('utf-8'))
+            handler.wfile.flush()
+        except CLIENT_GONE as err:
+            raise ClientGone() from err
 
-    emit({'type': 'user', 'id': user_id})
-    parts = []
     try:
-        for delta in llm.stream(cfg, prompts.roleplay_messages(conv['scenario'], cfg['level'], msgs, tags_active(cfg),
-                                                            conv.get('difficulty'), bool(conv.get('listening'))), task='roleplay'):
-            parts.append(delta)
-            visible = ''.join(parts).replace('[[END]]', '')
-            emit({'type': 'delta', 'text': visible})
-    except (llm.LLMError, OSError, ValueError) as err:
-        emit({'type': 'error', 'message': str(err)})
+        handler.send_response(200)
+        handler.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+        handler.send_header('Cache-Control', 'no-store')
+        handler.send_header('Connection', 'close')
+        handler.end_headers()
+        emit({'type': 'user', 'id': user_id})
+    except (ClientGone, *CLIENT_GONE):
+        drop_user_line()
         return
-    reply = ''.join(parts)
-    ended = '[[END]]' in reply
-    reply = reply.replace('[[END]]', '').strip() or '…'
+
+    parts, sent = [], 0
+    try:
+        with llm.capture_usage(lambda event: record_usage(event, cid)):
+            deltas = llm.stream(cfg, prompts.roleplay_messages(conv['scenario'], cfg['level'], msgs, tags_active(cfg),
+                                                             conv.get('difficulty'), bool(conv.get('listening'))), task='roleplay')
+            try:
+                for delta in deltas:
+                    parts.append(delta)
+                    visible = visible_reply(''.join(parts))
+                    if len(visible) > sent:
+                        emit({'type': 'delta', 'delta': visible[sent:]})
+                        sent = len(visible)
+            finally:
+                deltas.close()  # closes the provider connection now, and records usage while the sink is set
+    except ClientGone:
+        # Nobody is listening any more: forget the half-finished turn so the learner can simply say it again.
+        drop_user_line()
+        return
+    except (llm.LLMError, OSError, ValueError) as err:
+        drop_user_line()
+        try:
+            emit({'type': 'error', 'message': str(err), 'user_id': user_id})
+        except ClientGone:
+            pass
+        return
+    raw = ''.join(parts)
+    reply = visible_reply(raw, final=True).strip() or '…'
     with connect() as db:
         cur = db.execute("INSERT INTO messages(conversation_id, role, content, created_at) VALUES (?, 'partner', ?, ?)",
                          (cid, reply, now()))
-    emit({'type': 'done', 'id': cur.lastrowid, 'text': reply, 'ended': ended})
+    try:
+        emit({'type': 'done', 'id': cur.lastrowid, 'text': reply, 'ended': END_MARK in raw})
+    except ClientGone:
+        pass  # the reply is saved; it shows up when the conversation is opened again
 
 
 # ---------------------------------------------------------------- accounts
@@ -1119,6 +1736,13 @@ def end_session(token):
         db.execute('DELETE FROM sessions WHERE token=?', (token,))
 
 
+def prune_sessions():
+    """Delete sign-in sessions that have expired; returns how many were removed."""
+    oldest = (datetime.now() - timedelta(days=SESSION_DAYS)).isoformat(timespec='seconds')
+    with accounts() as db:
+        return db.execute('DELETE FROM sessions WHERE created_at<?', (oldest,)).rowcount
+
+
 def has_users():
     with accounts() as db:
         return db.execute('SELECT COUNT(*) FROM users').fetchone()[0] > 0
@@ -1127,9 +1751,74 @@ def has_users():
 # ---------------------------------------------------------------- HTTP
 
 TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-         '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon'}
+         '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff': 'font/woff',
+         '.woff2': 'font/woff2', '.map': 'application/json'}
 STATIC_FILES = {'/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css',
-                '/favicon.svg': 'favicon.svg'}
+                '/favicon.svg': 'favicon.svg',
+                '/app.js.map': 'app.js.map', '/app.css.map': 'app.css.map'}  # maps exist only after a --debug build
+FONT_RE = re.compile(r'/fonts/([A-Za-z0-9_.\-]+\.woff2?)')
+COMPRESSIBLE = ('.html', '.js', '.css', '.svg', '.map')
+_static_cache = {}  # file path -> (mtime_ns, size, body, gzipped body or None, etag)
+_static_lock = threading.Lock()
+
+
+def static_asset(name):
+    """Body, gzipped body and ETag of one file in static/, re-read only when the file changes."""
+    path = STATIC / name
+    st = path.stat()
+    with _static_lock:
+        hit = _static_cache.get(path)
+        if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+            return hit[2:]
+    body = path.read_bytes()
+    packed = gzip.compress(body, 6, mtime=0) if path.suffix in COMPRESSIBLE else None
+    etag = '"' + hashlib.sha256(body).hexdigest()[:20] + '"'
+    with _static_lock:
+        _static_cache[path] = (st.st_mtime_ns, st.st_size, body, packed, etag)
+    return body, packed, etag
+
+
+# ---------------------------------------------------------------- development mode (python3 server.py --dev)
+
+DEV_ASSETS = ('index.html', 'app.js', 'app.css')
+# Injected into the page in development mode: reload when the page code changes, swap the stylesheet in place
+# when only CSS changed, and reconnect quietly while the server restarts (a Python change keeps the page as it is).
+DEV_SCRIPT = '''<script>
+(function () {
+  var seen = null;
+  function connect() {
+    var es = new EventSource('/__dev/events');
+    es.onmessage = function (e) {
+      var v = JSON.parse(e.data).assets;
+      if (!seen) { seen = v; return; }
+      if (v['app.js'] !== seen['app.js'] || v['index.html'] !== seen['index.html']) { location.reload(); return; }
+      if (v['app.css'] !== seen['app.css']) {
+        var old = document.querySelector('link[rel=stylesheet][href^="/app.css"]');
+        if (old) {
+          var next = old.cloneNode();
+          next.href = '/app.css?v=' + encodeURIComponent(v['app.css']);
+          next.onload = function () { old.remove(); };
+          old.after(next);
+        }
+        seen = v;
+      }
+    };
+    es.onerror = function () { es.close(); setTimeout(connect, 700); };
+  }
+  connect();
+})();
+</script>'''
+
+
+def asset_versions():
+    """Content hashes of the page files (re-read only when a file's time or size changes)."""
+    out = {}
+    for name in DEV_ASSETS:
+        try:
+            out[name] = static_asset(name)[2].strip('"')
+        except OSError:
+            out[name] = ''
+    return out
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1151,17 +1840,20 @@ class Handler(BaseHTTPRequestHandler):
     def send_tts(self, data, preview=False):
         cfg = load_config()
         text = body_text(data, 'text', 1500)
+        cid = None
         if preview:
             gender = 'male' if data.get('gender') == 'male' else 'female'
             speaker = {'kind': 'partner', 'name': 'preview-' + gender, 'gender': gender, 'role': 'a colleague',
                        'voice': 'Friendly, natural, mid-30s.'}
         elif data.get('conversation_id'):
             with connect() as db:
-                speaker = speaker_for(db, int(data['conversation_id']))
+                cid = int(data['conversation_id'])
+                speaker = speaker_for(db, cid)
         else:
             speaker = {'kind': 'coach'}
         try:
-            audio, mime = tts.cached(cfg, text, speaker, DATA / 'tts-cache')
+            with tts.capture_usage(lambda event: record_usage(event, cid)):
+                audio, mime = tts.cached(cfg, text, speaker, DATA / 'tts-cache')
         except tts.TTSError as err:
             raise ApiError(str(err), 502)
         self.send_response(200)
@@ -1226,6 +1918,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local_request():
             return self.send_json({'error': 'forbidden'}, 403)
         url = urlparse(self.path)
+        if DEV and url.path == '/__dev/events':
+            return self.dev_events()
         if url.path == '/api/auth/me':
             return self.handle_auth(url.path, {})
         if url.path.startswith('/api/'):
@@ -1239,15 +1933,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def serve_api_get(self, url):
         if url.path == '/api/backup':
-            snap = db_path().parent / '.backup.sqlite3'
-            dst = sqlite3.connect(snap)
+            # A unique snapshot file per request, so two downloads at once never overwrite each other.
+            fd, name = tempfile.mkstemp(prefix='.backup-', suffix='.sqlite3', dir=db_path().parent)
+            os.close(fd)
+            snap = Path(name)
             try:
-                with connect() as src:
-                    src.backup(dst)
+                dst = sqlite3.connect(snap)
+                try:
+                    with connect() as src:
+                        src.backup(dst)
+                finally:
+                    dst.close()
+                body = snap.read_bytes()
             finally:
-                dst.close()
-            body = snap.read_bytes()
-            snap.unlink(missing_ok=True)
+                snap.unlink(missing_ok=True)
             self.send_response(200)
             self.send_header('Content-Type', 'application/x-sqlite3')
             self.send_header('Content-Disposition', f'attachment; filename="parley-{today().isoformat()}.sqlite3"')
@@ -1263,15 +1962,63 @@ class Handler(BaseHTTPRequestHandler):
 
     def serve_static(self, url):
         name = STATIC_FILES.get(url.path)
+        immutable = False
         if not name:
+            m = FONT_RE.fullmatch(url.path)
+            if m:
+                name, immutable = 'fonts/' + m.group(1), True  # the name carries a content hash
+        if not name or not (STATIC / name).is_file():
             return self.send_json({'error': 'not found'}, 404)
-        body = (STATIC / name).read_bytes()
+        body, packed, etag = static_asset(name)
+        if DEV and name == 'index.html':
+            body = body.replace(b'</head>', DEV_SCRIPT.encode('utf-8') + b'\n</head>', 1)
+            packed, etag = None, '"dev-' + etag.strip('"') + '"'  # never mix with a cached production page
+        cache = 'public, max-age=31536000, immutable' if immutable else 'no-cache'
+        if etag in [t.strip() for t in (self.headers.get('If-None-Match') or '').split(',')]:
+            self.send_response(304)
+            self.send_header('ETag', etag)
+            self.send_header('Cache-Control', cache)
+            self.end_headers()
+            return
+        use_gzip = packed is not None and 'gzip' in (self.headers.get('Accept-Encoding') or '').lower()
+        out = packed if use_gzip else body
         self.send_response(200)
         self.send_header('Content-Type', TYPES.get(Path(name).suffix, 'application/octet-stream'))
-        self.send_header('Content-Length', str(len(body)))
-        self.send_header('Cache-Control', 'no-cache')
+        self.send_header('Content-Length', str(len(out)))
+        self.send_header('Cache-Control', cache)
+        self.send_header('ETag', etag)
+        if packed is not None:
+            self.send_header('Vary', 'Accept-Encoding')
+        if use_gzip:
+            self.send_header('Content-Encoding', 'gzip')
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != 'HEAD':
+            self.wfile.write(out)
+
+    def dev_events(self):
+        """Server-sent events for development mode: the current static file versions, sent again when they change."""
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        sent, last, quiet = None, None, 0.0
+        try:
+            while True:
+                now = asset_versions()
+                # Send only once a change has settled (the bundler may still be writing the file).
+                if now == last and now != sent:
+                    self.wfile.write(('data: ' + json.dumps({'assets': now}) + '\n\n').encode('utf-8'))
+                    self.wfile.flush()
+                    sent, quiet = now, 0.0
+                elif quiet > 15:
+                    self.wfile.write(b': ping\n\n')  # notices a closed tab, so this thread ends
+                    self.wfile.flush()
+                    quiet = 0.0
+                last = now
+                time.sleep(0.3)
+                quiet += 0.3
+        except CLIENT_GONE:
+            return
 
     def do_POST(self):
         if not self.local_request():
@@ -1308,7 +2055,13 @@ def main():
     parser = argparse.ArgumentParser(description='Parley — English conversation rehearsal')
     parser.add_argument('--port', type=int, default=int(os.environ.get('PARLEY_PORT', 8780)))
     parser.add_argument('--reset-password', metavar='USERNAME', help='set a new password for an account, then exit')
+    parser.add_argument('--dev', action='store_true',
+                        help='development mode: restart when .py files change, rebuild and reload the page when the UI changes')
+    parser.add_argument('--no-frontend', action='store_true', help='with --dev: do not run the front-end watcher')
     args = parser.parse_args()
+    if args.dev:
+        import dev
+        return dev.run(args.port, frontend=not args.no_frontend)
     if args.reset_password:
         import getpass
         password = getpass.getpass(f'{args.reset_password} 的新密码（至少 6 位）：')
@@ -1323,8 +2076,19 @@ def main():
         print('密码已更新，所有设备需要重新登录。')
         return
     DATA.mkdir(parents=True, exist_ok=True)  # each user's database is created on first sign-in
-    server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
-    print(f'Parley 已启动：http://127.0.0.1:{args.port}  （Ctrl+C 停止）')
+    try:
+        prune_sessions()
+    except sqlite3.Error:
+        pass
+    try:
+        server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
+    except OSError as err:
+        raise SystemExit(f'端口 {args.port} 用不了（{err.strerror}）。是不是已经开着一个 Parley？'
+                         f'关掉它，或者换个端口：python3 server.py --port {args.port + 10}')
+    if DEV:
+        print(f'Parley 已启动（开发模式）：http://127.0.0.1:{args.port}', flush=True)
+    else:
+        print(f'Parley 已启动：http://127.0.0.1:{args.port}  （Ctrl+C 停止）')
     try:
         server.serve_forever()
     except KeyboardInterrupt:
