@@ -1,5 +1,6 @@
 """Conversation streaming, debriefs and message-level helpers."""
 import json
+import re
 import threading
 from contextlib import contextmanager
 from datetime import timedelta
@@ -62,11 +63,14 @@ def finish_conversation(cfg, cid):
         )
         previous = {**previous, 'messages': prev_recent, 'context_summary': prev_summary}
     recent, summary, _ = prepare_history(cfg, cid, conv, msgs, 'debrief')
+    with connect() as db:
+        disputed = recent_disputes(db)
     raw = llm.complete_json(
-        cfg, prompts.debrief_messages(sc, cfg['level'], recent, previous, summary=summary),
+        cfg, prompts.debrief_messages(sc, cfg['level'], recent, previous, summary=summary, disputed=disputed),
         temperature=0.3, task='debrief', model=cfg.get('analysis_model') or None, timeout=240,
     )
     data = prompts.clean_debrief(raw, msgs)
+    reconcile_with_live(data, msgs)
     if previous:
         data['previous'] = {
             'conversation_id': previous['id'], 'scores': previous['debrief']['scores'],
@@ -77,6 +81,87 @@ def finish_conversation(cfg, cid):
     with connect() as db:
         save_debrief(db, cid, data)
         return get_conversation(db, cid)
+
+
+def _norm(text):
+    return re.sub(r'[^a-z0-9\' ]+', ' ', str(text or '').lower().replace('’', "'")).split()
+
+
+def _contains(line, clause):
+    """Whether ``clause`` occurs in ``line`` word for word (case and punctuation ignored)."""
+    a, b = _norm(line), _norm(clause)
+    return bool(b) and any(a[i:i + len(b)] == b for i in range(len(a) - len(b) + 1))
+
+
+def reconcile_with_live(data, messages):
+    """Make the debrief agree with the live checks the learner already saw.
+
+    The live check runs during the conversation and the debrief afterwards, as
+    two separate model calls, so they used to disagree. Now:
+    * every correction is pinned to the learner's line it quotes (absolute turn
+      number, also fixing numbering when early turns were summarised);
+    * a live correction the debrief left out is added (``source='live'``);
+    * a debrief correction on a line the live check accepted is kept but marked
+      ``revises_live`` so the page can say it was missed during the conversation.
+    """
+    lines = [m for m in messages if m['role'] == 'user']
+
+    def locate(clause):
+        for number, message in enumerate(lines, 1):
+            if _contains(message['content'], clause):
+                return number, message
+        return None, None
+
+    covered = set()
+    for item in data['corrections']:
+        number, message = locate(item['original'])
+        if not message:
+            item['source'] = 'debrief'
+            continue
+        item['turn'] = number
+        feedback = message.get('feedback') if isinstance(message.get('feedback'), dict) else None
+        if feedback is None:
+            item['source'] = 'debrief'
+        elif feedback.get('ok'):
+            item['source'] = 'debrief'
+            item['revises_live'] = True
+        else:
+            item['source'] = 'both'
+            covered.add(message['id'])
+    for collection in (data['upgrades'], data['tone']):
+        for item in collection:
+            number, _ = locate(item.get('original') or '')
+            if number:
+                item['turn'] = number
+    for number, message in enumerate(lines, 1):
+        feedback = message.get('feedback') if isinstance(message.get('feedback'), dict) else None
+        if not feedback or feedback.get('ok') or message['id'] in covered:
+            continue
+        corrected = str(feedback.get('corrected') or '').strip()
+        if not corrected or _norm(corrected) == _norm(message['content']):
+            continue  # only flagged as unnatural; that belongs to "upgrades", not grammar
+        data['corrections'].append({
+            'turn': number, 'original': message['content'][:600], 'corrected': corrected[:600],
+            'type': 'other', 'explanation_zh': str(feedback.get('note_zh') or '对话中即时纠错指出的问题。')[:600],
+            'practice': {'prompt_zh': '', 'answer': '', 'answers': [], 'situation_zh': ''},
+            'source': 'live',
+        })
+    data['corrections'].sort(key=lambda item: item.get('turn') or 0)
+    del data['corrections'][12:]
+    return data
+
+
+def recent_disputes(db, limit=8):
+    """Corrections the learner marked as wrong, newest first (fed back to the model)."""
+    out = []
+    for row in db.execute(
+        '''SELECT data FROM items WHERE kind='mistake' AND json_extract(data, '$.disputed') IS NOT NULL
+           ORDER BY id DESC LIMIT ?''', (limit,)
+    ):
+        data = json.loads(row['data'])
+        if data.get('original') and data.get('corrected'):
+            out.append({'original': data['original'], 'corrected': data['corrected']})
+    return out
 
 
 def save_debrief(db, cid, data):
@@ -315,9 +400,10 @@ def check_message(cfg, mid):
             '''SELECT content FROM messages WHERE conversation_id=? AND id<? AND role='partner'
                ORDER BY id DESC LIMIT 1''', (row['conversation_id'], mid)
         ).fetchone()
+        disputed = recent_disputes(db)
     raw = llm.complete_json(
         cfg,
-        prompts.check_messages(conv['scenario'], prev['content'] if prev else '', row['content']),
+        prompts.check_messages(conv['scenario'], prev['content'] if prev else '', row['content'], disputed),
         temperature=0.2, task='check', timeout=60,
     )
     fb = {

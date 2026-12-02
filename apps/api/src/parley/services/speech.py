@@ -21,6 +21,7 @@ from parley.core.context import current_user, reset_user, set_user, user_dir
 from parley.core.errors import ApiError
 from parley.core.observability import fields, log
 from parley.core.settings import load_config
+from parley.providers import asr
 from parley.db.connection import accounts, connect, now
 
 MAX_AUDIO_BYTES = 8 * 1024 * 1024
@@ -263,3 +264,38 @@ def purge_all_accounts():
     if total:
         log.info('recordings purged ' + fields(count=total))
     return total
+
+
+# -- speech recognition ----------------------------------------------------
+
+def transcribe(payload):
+    """Text of one recorded turn via the configured transcription service.
+
+    Used instead of the browser's recognition when ``asr_provider`` is set.
+    The call is recorded as task ``asr`` (kind llm, unpriced unless the model
+    has a price) so it shows in the usage page and counts against no budget
+    it has no price for.
+    """
+    from parley.services.usage import record_usage
+
+    payload = payload if isinstance(payload, dict) else {}
+    mime = _normalise_mime(payload.get('mime') or 'audio/webm')
+    audio = _decode_audio(payload.get('audio_base64'))
+    cfg = load_config()
+    status, latency = 'ok', 0
+    try:
+        text, latency = asr.transcribe(cfg, audio, mime)
+    except asr.ASRBudgetExceeded:
+        status = None  # refused before calling anyone: nothing to record
+        raise
+    except asr.ASRError:
+        status = 'error'
+        raise
+    finally:
+        if status and asr.enabled(cfg):
+            record_usage({'kind': 'llm', 'task': 'asr', 'provider': cfg.get('asr_provider'),
+                          'model': asr.model_name(cfg), 'latency_ms': latency, 'status': status,
+                          'estimated': True})
+    if not text:
+        raise ApiError('没有听清，请再说一次。', 422)
+    return {'text': text}

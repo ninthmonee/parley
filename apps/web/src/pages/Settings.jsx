@@ -341,6 +341,37 @@ function RateSlider({ value, onSave }) {
   );
 }
 
+/* Speech recognition: the browser's own, or a transcription service (works in mainland China,
+   keeps the learner's mistakes so the coach can see them). */
+function AsrCard({ s, put }) {
+  const [key, setKey] = useState('');
+  const p = s.asr_provider || 'browser';
+  const presets = s.asr_presets || {};
+  const saveKey = () => { if (key.trim()) { put({ asr_api_key: key.trim() }); setKey(''); } };
+  return (
+    <div className="settings-card">
+      <h3>语音识别</h3>
+      <p className="muted small">
+        把你说的英文转成文字。浏览器自带的识别在 Chrome 里需要能访问 Google，国内网络下通常用不了；
+        它还会把说错的句子“自动修顺”，批改就看不到你的错误。换成识别服务后，每句话说完会把录音发给它转写，原样保留你说的内容。
+      </p>
+      {p !== 'browser' && !s.asr_ready && <p className="notice">还没有填写 API key，暂时仍使用浏览器自带的识别。</p>}
+      <div className="form-grid">
+        <Select className="full" label="识别服务" value={p} onChange={v => put({ asr_provider: v })}
+          options={Object.entries(presets).map(([k, v]) => ({ value: k, label: v.label }))} />
+        {p !== 'browser' && <>
+          <AutoField label="API 地址" value={s.asr_base_url} onSave={v => put({ asr_base_url: v })} />
+          <AutoField label="模型" value={s.asr_model} onSave={v => put({ asr_model: v })}
+            hint={p === 'siliconflow' ? '默认 FunAudioLLM/SenseVoiceSmall' : p === 'openai' ? '默认 whisper-1' : '填写服务商提供的转写模型名'} />
+          <TextField label="API key" type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)}
+            placeholder={s.asr_api_key_set ? `已保存：${s.asr_api_key_hint}` : p === 'siliconflow' ? '在硅基流动控制台创建的 API key' : 'API key'}
+            onBlur={saveKey} />
+        </>}
+      </div>
+    </div>
+  );
+}
+
 function VoiceTab({ s, put }) {
   const [key, setKey] = useState('');
   const [msg, setMsg] = useState(null);
@@ -406,6 +437,7 @@ function VoiceTab({ s, put }) {
           <Button loading={busy === 'load'} onClick={loadVoices} style={{ marginTop: 8 }}>从我的 ElevenLabs 账户加载音色</Button>
         </>}
       </div>
+      <AsrCard s={s} put={put} />
       <div className="settings-card">
         <h3>播放</h3>
         <Switch checked={s.tts_auto} onChange={v => put({ tts_auto: v })} label="自动朗读对方说的话" description="先听再回答，更接近真实对话。回复会一边生成一边逐句朗读。" />

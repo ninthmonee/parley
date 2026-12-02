@@ -358,6 +358,33 @@ def create_item(db, payload):
     ).fetchone())
 
 
+def dispute_item(db, item_id, reason=''):
+    """The learner says a correction was wrong: drop it from review and remember why.
+
+    The item is removed from the queue and the notebook (``deleted=1``) but kept
+    with ``data.disputed``, so later live checks and debriefs are told not to
+    flag the same thing again. The debrief that produced it is marked too.
+    """
+    row = db.execute('SELECT * FROM items WHERE id=?', (item_id,)).fetchone()
+    if not row or row['kind'] != 'mistake':
+        raise ApiError('只有纠错条目可以标记为误判', 404)
+    data = json.loads(row['data'] or '{}')
+    data['disputed'] = {'at': now(), 'reason': str(reason or '')[:200]}
+    db.execute('UPDATE items SET data=?, deleted=1 WHERE id=?',
+               (json.dumps(data, ensure_ascii=False), row['id']))
+    if row['conversation_id']:
+        debrief = db.execute('SELECT data FROM debriefs WHERE conversation_id=?',
+                             (row['conversation_id'],)).fetchone()
+        if debrief:
+            report = json.loads(debrief['data'])
+            for correction in report.get('corrections') or []:
+                if correction.get('original') == data.get('original'):
+                    correction['disputed'] = True
+            db.execute('UPDATE debriefs SET data=? WHERE conversation_id=?',
+                       (json.dumps(report, ensure_ascii=False), row['conversation_id']))
+    return {'disputed': True, 'id': row['id']}
+
+
 def update_item(db, item_id, data):
     row = db.execute('SELECT * FROM items WHERE id=?', (item_id,)).fetchone()
     if not row:

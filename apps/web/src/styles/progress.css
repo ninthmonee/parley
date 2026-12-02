@@ -194,3 +194,9 @@
   .weekly-report { padding: 17px 16px; }
   .speech-grid strong { font-size: 28px; }
 }
+
+/* Debrief: corrections the learner marked as wrong, listening answers */
+.note-row .disputed { opacity: .55; }
+.note-row .disputed .diff { text-decoration: line-through; }
+#listening .btn.right { border-color: var(--right); color: var(--right); }
+#listening .btn.wrong { border-color: var(--wrong); color: var(--wrong); }

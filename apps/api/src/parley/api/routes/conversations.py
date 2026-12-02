@@ -65,6 +65,11 @@ def upload_speech(message_id: int, payload: Optional[SpeechUpload] = None,
     return speech.save_speech(message_id, data)
 
 
+@router.post('/api/asr')
+def transcribe(payload: Optional[dict] = None, user: dict = Depends(require_user)):
+    return speech.transcribe(payload or {})
+
+
 @router.get('/api/recordings')
 def recordings(user: dict = Depends(require_user)):
     return speech.recordings_summary()

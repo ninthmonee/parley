@@ -65,6 +65,12 @@ def enrich_item(item_id: int, user: dict = Depends(require_user)):
         return usecases.enrich_item(item_id)
 
 
+@router.post('/api/items/{item_id}/dispute')
+def dispute_item(item_id: int, payload: Optional[dict] = None, user: dict = Depends(require_user)):
+    reason = (payload or {}).get('reason') if isinstance(payload, dict) else ''
+    return usecases.dispute_item(item_id, reason if isinstance(reason, str) else '')
+
+
 @router.post('/api/items/{item_id}')
 def update_item(item_id: int, payload: Optional[ItemPatch] = None, user: dict = Depends(require_user)):
     data = payload.model_dump(exclude_unset=True) if payload else {}

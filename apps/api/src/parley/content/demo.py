@@ -194,6 +194,14 @@ def respond(task, messages):
                 {'en': "I'd rather flag it now than later.", 'zh': '我宁愿现在就把问题提出来。', 'usage_zh': '提前预警风险时', 'example': "I'd rather flag it now than later — testing isn't done."},
                 {'en': "What if we...?", 'zh': '要不我们……？', 'usage_zh': '用提问的方式给出方案，更委婉', 'example': 'What if we shipped the core features first?'},
                 {'en': 'Can we align on next steps?', 'zh': '我们确认一下下一步？', 'usage_zh': '会议或讨论收尾时', 'example': 'Before we hop off, can we align on next steps?'}],
+            'listening': [
+                {'quote': "Can you walk me through that a bit more?", 'question_zh': '对方这句话想让你做什么？',
+                 'options_zh': ['详细解释一下你的意思', '带他在公司里走一圈', '把文件发给他'], 'answer': 0,
+                 'explain_zh': 'walk someone through something 是“一步步讲给某人听”。'},
+                {'quote': "it's not really up to me", 'question_zh': '对方说 "it\'s not really up to me" 是什么意思？',
+                 'options_zh': ['他不同意你', '这件事不由他决定', '他现在没空'], 'answer': 1,
+                 'explain_zh': 'up to someone 表示“由某人决定”，not up to me 就是“我做不了主”。'},
+            ],
             'next_focus_zh': '表达不同意之前，先用一句话承认对方的立场。',
             'recap_en': 'You told your manager the testing was not finished and suggested shipping a smaller version first. She agreed to take it to the client.',
             **({'progress': {

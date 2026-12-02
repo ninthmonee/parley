@@ -1,6 +1,7 @@
 """Local-only access guard and per-request context (ID, timing, failures)."""
 
 import json
+import re
 import time
 from urllib.parse import urlparse
 
@@ -8,8 +9,9 @@ from parley.core.observability import bind_request_id, fields, log, new_request_
 
 ALLOWED_HOSTS = {'127.0.0.1', 'localhost'}
 MAX_BODY = 200_000
-# Uploads that legitimately exceed MAX_BODY; each route enforces its own cap.
-LARGE_BODY_PATHS = {'/api/backup/restore'}
+# Uploads that legitimately exceed MAX_BODY (backups, recorded audio as base64);
+# each route enforces its own cap.
+LARGE_BODY_PATHS = re.compile(r'^/api/(backup/restore|messages/\d+/speech|asr)$')
 
 
 def _allowed_host(value: str) -> bool:
@@ -44,7 +46,7 @@ class LocalOnlyMiddleware:
             if not _allowed_host(headers.get('host', '')) or not _allowed_origin(headers.get('origin', '')):
                 await _reject(send, 403, {'error': 'forbidden'})
                 return
-            if scope['method'] in ('POST', 'PUT', 'PATCH') and scope.get('path') not in LARGE_BODY_PATHS:
+            if scope['method'] in ('POST', 'PUT', 'PATCH') and not LARGE_BODY_PATHS.match(scope.get('path') or ''):
                 try:
                     length = int(headers.get('content-length') or 0)
                 except ValueError:

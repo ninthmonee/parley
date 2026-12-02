@@ -250,23 +250,40 @@ def roleplay_messages(sc, level, history, tags=False, difficulty=None, listening
     return msgs
 
 
-def _transcript(history, partner_name):
+def _transcript(history, partner_name, live=False):
+    """The conversation as text; with ``live``, add the live check the learner saw."""
     out, n = [], 0
     for m in history:
         if m['role'] == 'user':
             n += 1
             out.append(f'[Learner turn {n}] {m["content"]}')
+            fb = m.get('feedback') if live else None
+            if isinstance(fb, dict):
+                if fb.get('ok'):
+                    out.append('    (live check shown to the learner: OK)')
+                elif fb.get('corrected'):
+                    note = f" - {fb['note_zh']}" if fb.get('note_zh') else ''
+                    out.append(f'    (live check shown to the learner: corrected to "{fb["corrected"]}"{note})')
         else:
             out.append(f'[{partner_name}] {m["content"]}')
     return '\n'.join(out)
 
 
-def check_messages(sc, prev_line, sentence):
+def _disputed_block(disputed):
+    """Corrections this learner marked as wrong, so the model does not repeat them."""
+    if not disputed:
+        return ''
+    lines = '\n'.join(f'- "{d["original"]}" -> "{d["corrected"]}"' for d in disputed[:8])
+    return ('The learner marked these earlier corrections as wrong (they were acceptable English). '
+            f'Do not flag the same thing again:\n{lines}\n')
+
+
+def check_messages(sc, prev_line, sentence, disputed=None):
     system = ('You are a precise but kind English coach for a Chinese learner. Judge one line the learner just said in a '
               'spoken role-play. Flag real grammar errors and clearly unnatural phrasing; ignore capitalisation, punctuation '
               'and acceptable casual speech. Reply with JSON only.')
     user = f'''Situation: {sc['setting_zh']}
-The other person said: {prev_line}
+{_disputed_block(disputed)}The other person said: {prev_line}
 The learner replied: {sentence}
 
 Return:
@@ -319,6 +336,9 @@ DEBRIEF_SCHEMA = '''{
   "upgrades": [{"turn": 1, "original": "learner's correct but unnatural line", "better": "how a native would say it", "why_zh": "差别在哪"}],
   "tone": [{"turn": 1, "note_zh": "语气/场合问题", "alternative": "better line"}],
   "expressions": [{"en": "expression worth learning for this situation", "zh": "中文", "usage_zh": "什么时候用", "example": "example sentence"}],
+  "listening": [{"quote": "one sentence copied exactly from the other person's lines",
+                 "question_zh": "关于这句话意思的中文理解题", "options_zh": ["选项 A", "选项 B", "选项 C"],
+                 "answer": 0, "explain_zh": "为什么是这个答案，点出关键词"}],
   "next_focus_zh": "下一次练习最该注意的一点",
   "recap_en": "2-3 sentences, story-style, of what happened and what was agreed, calling the learner 'you' (used as memory for later episodes)"
 }'''
@@ -375,7 +395,7 @@ Return an updated memory of at most 150 words. Use bullets and keep the learner'
     return [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}]
 
 
-def debrief_messages(sc, level, history, previous=None, summary=None):
+def debrief_messages(sc, level, history, previous=None, summary=None, disputed=None):
     types = ', '.join(ERROR_TYPES)
     system = ('You are an expert English communication coach reviewing a Chinese learner\'s role-play. Be specific, accurate '
               'and encouraging, never invent errors, and explain in Simplified Chinese. Reply with JSON only.')
@@ -389,9 +409,15 @@ Learner level: {level}
 {summary_block}
 
 Transcript:
-{_transcript(history, sc['partner']['name'])}
+{_transcript(history, sc['partner']['name'], live=True)}
 
 Review only the learner's turns.
+- Some learner lines carry the live check the learner already saw during the conversation. Stay consistent with it:
+  include every real error the live check corrected, with the same fix. Only flag a line the live check accepted when
+  the error is clear, and say so in explanation_zh ("对话中没有标出").
+{_disputed_block(disputed)}- listening: 2 multiple-choice questions (3 options each) that check whether the learner understood what the other
+  person said: a key fact, a request, or an implied meaning. "quote" must be copied exactly from the other person's
+  lines; the question must be answerable only by understanding that English sentence.
 - corrections: every real grammar error (max 10, most important first). "original" must be copied exactly from the learner's words. "type" must be one of: {types}. Do not flag acceptable casual spoken English. Each needs a practice item that drills the same rule in a new context.
 - Each practice item must include prompt_zh, one primary answer, 2-3 accepted answers in "answers", and a distinct "situation_zh" that asks the learner to use the same rule in a concrete situation. The situation must not reveal the answer.
 - upgrades: up to 5 lines that are grammatical but sound non-native or unclear.
@@ -530,6 +556,27 @@ def calibrate_scores(out, history):
     return out
 
 
+def _listening(value, history=None):
+    """Up to 2 comprehension questions whose quote really is the partner's words."""
+    partner = ' '.join(m['content'] for m in (history or []) if m.get('role') == 'partner')
+    out = []
+    for q in _list(value, 4):
+        if not isinstance(q, dict):
+            continue
+        quote = _text(q.get('quote'), 400)
+        options = [_text(o, 200) for o in _list(q.get('options_zh'), 4) if _text(o, 200)]
+        answer = q.get('answer')
+        if not quote or not _text(q.get('question_zh')) or len(options) < 2:
+            continue
+        if not isinstance(answer, int) or isinstance(answer, bool) or not 0 <= answer < len(options):
+            continue
+        if history is not None and quote.strip(' .!?"').lower() not in partner.lower():
+            continue  # a quote the partner never said would test nothing
+        out.append({'quote': quote, 'question_zh': _text(q.get('question_zh'), 300), 'options_zh': options,
+                    'answer': answer, 'explain_zh': _text(q.get('explain_zh'), 300)})
+    return out[:2]
+
+
 def clean_debrief(raw, history=None):
     task = raw.get('task') if isinstance(raw.get('task'), dict) else {}
     scores = raw.get('scores') if isinstance(raw.get('scores'), dict) else {}
@@ -550,6 +597,7 @@ def clean_debrief(raw, history=None):
         'expressions': [],
         'next_focus_zh': _text(raw.get('next_focus_zh'), 300),
         'recap_en': _text(raw.get('recap_en'), 800),
+        'listening': _listening(raw.get('listening'), history),
     }
     prog = raw.get('progress') if isinstance(raw.get('progress'), dict) else None
     if prog:

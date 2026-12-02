@@ -162,6 +162,18 @@ apps/api/.venv/bin/python tools/benchmark.py /tmp/parley-bench
 - 今日页只计算连续天数（`stats.practice_streak`），不再调用整页统计。
 - 复习卡只带一份排程预览（`item.preview`），进步页只返回最近 20 场（另附 `sessions_total`）。
 
+## 反馈一致性
+
+即时纠错（`check`，对话中逐句）和复盘（`debrief`，结束后整场）是两次模型调用。为了不让学习者看到互相矛盾的判断：
+
+- 复盘提示词里的对话记录带着每句当时显示的即时纠错结果，并要求保持一致；学习者申诉过的纠错（`items.data.disputed`）也会作为“不要再这样纠正”传给即时纠错和复盘。
+- `services/conversations.reconcile_with_live` 在模型返回后做确定性合并：按原文把每条纠错定位到真实轮次；复盘遗漏的即时纠错补进来（`source='live'`）；复盘在即时纠错判为没问题的句子上新增的纠错标 `revises_live`。只标为“不够地道”的即时提示不会变成语法纠错。
+- 复盘还会生成最多 2 道听力理解题（`listening`），`prompts._listening` 会丢弃引用了对方没说过的话、或答案越界的题目。
+
+## 语音识别
+
+默认用浏览器自带的 Web Speech API。设置 `asr_provider` 为 `siliconflow` / `openai` / `custom` 后，对话页改用 `useServerDictation`：每句话由 `useVoiceRecorder` 录下，说完后 `POST /api/asr`，服务端经 `providers/asr.py` 调用 OpenAI 兼容的 `/audio/transcriptions`（multipart 上传 `file` 和 `model`）。好处是国内网络可用、保留说错的原话；代价是没有边说边出字的实时文本。识别调用记为 `task='asr'` 的用量，也受“超出预算后停止”约束。key 与模型、语音一样按服务地址分开保存，也可用 `PARLEY_ASR_API_KEY` 注入。
+
 ## 录音保留
 
 录音只存在本机（`data/users/<id>/speech/`）。设置项 `recording_retention_days`（0 / 7 / 30 / 90 / 365）决定保留多久，启动时对所有账户、保存新录音时对当前账户清理过期文件。删除（单条、清空或过期）只移除音频文件并清空 `audio_path`，语速、停顿等统计保留给趋势图用。

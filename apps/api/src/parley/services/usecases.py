@@ -67,6 +67,11 @@ def enrich_item(item_id):
         return review.enrich_item(db, item_id, cfg)
 
 
+def dispute_item(item_id, reason=''):
+    with connect() as db:
+        return review.dispute_item(db, item_id, reason)
+
+
 def update_item(item_id, data):
     with connect() as db:
         return review.update_item(db, item_id, data)

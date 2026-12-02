@@ -5,7 +5,7 @@ import { useSettings } from '../lib/settings.js';
 import { clean } from '../lib/voice.js';
 import { motion } from 'motion/react';
 import { Avatar, Button, CatTag, ErrorBox, IconButton, LinkButton, LoadingPanel, ScoreNumber, Tag, celebrate, useToast } from '@parley/ui';
-import { SayRow } from '../components.jsx';
+import { SayRow, SpeakButton } from '../components.jsx';
 import { DIFF, Diff, SCORE_NAMES, cx, fmtMoney, fmtTokens, fmtUsage, go } from '../lib/util.jsx';
 import '../styles/progress.css';
 
@@ -13,6 +13,71 @@ const TASK_NAMES = {
   roleplay: '角色对话', check: '即时纠错', hint: '提示', translate: '翻译',
   debrief: '复盘', context_summary: '上下文摘要', lookup: '查词', tts: '语音合成',
 };
+
+/* "This correction is wrong": removes it from review and tells later checks not to repeat it. */
+function DisputeButton({ conv, correction, onDone }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  if (correction.disputed) return <span className="muted small">已标记为误判，不会进入复习</span>;
+  const item = (conv.items || []).find(i => i.kind === 'mistake' && i.data?.original === correction.original);
+  if (!item) return null;
+  const dispute = async () => {
+    setBusy(true);
+    try {
+      await api(`/api/items/${item.id}/dispute`, {});
+      invalidate('/api/review', '/api/items');
+      toast('已移出复习；之后的批改不会再这样纠正你');
+      onDone?.();
+    } catch (err) { toast(err.message, { tone: 'warn' }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <button type="button" className="linklike small" onClick={dispute} disabled={busy}
+      title="如果你确定原句没有问题（例如口语里常这么说），标记后不会进入复习">
+      这条纠错不对
+    </button>
+  );
+}
+
+/* Comprehension check on what the other person said; answered and graded locally. */
+function Listening({ questions, conv }) {
+  const [picked, setPicked] = useState({});
+  const score = questions.filter((q, i) => picked[i] === q.answer).length;
+  const done = Object.keys(picked).length === questions.length;
+  return (
+    <section id="listening" className="anchor">
+      <h2 className="section-title">听力理解 <small>{done ? `答对 ${score} / ${questions.length}` : '先听，再选；答完才显示原句'}</small></h2>
+      <div className="notes">
+        {questions.map((q, i) => {
+          const answered = picked[i] != null;
+          return (
+            <div key={i} className="note-row">
+              <div className="turn"><SpeakButton text={q.quote} conv={conv} label="听这句" /></div>
+              <div>
+                <p><strong>{q.question_zh}</strong></p>
+                <div className="row gap-sm wrap">
+                  {q.options_zh.map((option, j) => (
+                    <Button key={j} disabled={answered}
+                      className={cx(answered && j === q.answer && 'right', answered && picked[i] === j && j !== q.answer && 'wrong')}
+                      onClick={() => setPicked(p => ({ ...p, [i]: j }))}>
+                      {option}
+                    </Button>
+                  ))}
+                </div>
+                {answered && (
+                  <>
+                    <p className="why">{picked[i] === q.answer ? '答对了。' : '再想想这句话的关键词。'}{q.explain_zh}</p>
+                    <SayRow text={q.quote}><span>{q.quote}</span></SayRow>
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 export default function Debrief({ id }) {
   const key = `/api/conversations/${id}`;
@@ -31,6 +96,7 @@ export default function Debrief({ id }) {
     ['corrections', `纠错 ${d.corrections.length}`],
     d.upgrades.length && ['upgrades', `地道说法 ${d.upgrades.length}`],
     d.tone.length && ['tone', '语气'],
+    d.listening?.length && ['listening', '听力'],
     ['expressions', '表达'],
     ['transcript', '对话'],
   ].filter(Boolean) : [];
@@ -184,10 +250,15 @@ export default function Debrief({ id }) {
               {d.corrections.map((c, i) => (
                 <div key={i} className="note-row">
                   <div className="turn">{c.turn ? `第 ${c.turn} 句` : ''}</div>
-                  <div>
+                  <div className={cx(c.disputed && 'disputed')}>
                     <SayRow text={c.corrected}><Diff from={c.original} to={c.corrected} /></SayRow>
                     <p className="why">{c.explanation_zh}</p>
-                    <Tag>{settings.error_types?.[c.type] || c.type}</Tag>
+                    <div className="row gap-sm wrap">
+                      <Tag>{settings.error_types?.[c.type] || c.type}</Tag>
+                      {c.source === 'live' && <Tag>对话中已指出</Tag>}
+                      {c.revises_live && <Tag>对话中没有标出，复盘补充</Tag>}
+                      <DisputeButton conv={conv} correction={c} onDone={reload} />
+                    </div>
                   </div>
                 </div>
               ))}
@@ -226,6 +297,8 @@ export default function Debrief({ id }) {
             </div>
           </section>
         )}
+
+        {d.listening?.length > 0 && <Listening questions={d.listening} conv={conv.id} />}
 
         <section id="expressions" className="anchor">
           <h2 className="section-title">值得收下的表达

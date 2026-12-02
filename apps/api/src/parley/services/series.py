@@ -56,12 +56,27 @@ def active_series(db):
     return series_row(db, row['id']) if row else None
 
 
+UNLOCK_MIN_DIFFICULTY = 2  # standard difficulty or harder
+UNLOCK_MIN_TASK = 70
+
+
 def good_conversations(db):
-    n = 0
-    for r in db.execute('SELECT data FROM debriefs'):
-        if json.loads(r['data'])['scores']['task'] >= 70:
-            n += 1
-    return n
+    """How many *different* everyday scenarios were passed at standard difficulty.
+
+    Challenges unlock on this count. Retrying one scenario, practising on the
+    easy setting or replaying challenges no longer adds to it, so a challenge
+    cannot be unlocked by repeating something easy.
+    """
+    passed = set()
+    for r in db.execute(
+        '''SELECT c.scenario_id, d.data FROM debriefs d
+           JOIN conversations c ON c.id=d.conversation_id
+           JOIN scenarios s ON s.id=c.scenario_id
+           WHERE s.challenge IS NULL AND COALESCE(c.difficulty, 2)>=?''', (UNLOCK_MIN_DIFFICULTY,)
+    ):
+        if json.loads(r['data'])['scores']['task'] >= UNLOCK_MIN_TASK:
+            passed.add(r['scenario_id'])
+    return len(passed)
 
 
 def challenges(db):

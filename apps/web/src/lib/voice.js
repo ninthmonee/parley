@@ -128,6 +128,15 @@ export function sentenceFeeder(opts) {
   };
 }
 
+const DICTATION_ERRORS = {
+  'not-allowed': '需要允许浏览器使用麦克风',
+  'audio-capture': '没有找到可用的麦克风',
+  // Chrome sends the audio to Google for recognition; that fails on networks that cannot reach it.
+  network: '浏览器的语音识别连不上服务（Chrome 需要能访问 Google，国内网络下通常不行）。可以在“设置 → 语音”里改用语音识别服务，或者先打字。',
+  'service-not-allowed': '这个浏览器不允许使用语音识别。可以在“设置 → 语音”里改用语音识别服务，或者先打字。',
+  'language-not-supported': '这个浏览器不支持英文语音识别。可以在“设置 → 语音”里改用语音识别服务。',
+};
+
 /* Dictation into a text value. Returns { supported, listening, interim, toggle, stop }. */
 export function useDictation(onText) {
   const recRef = useRef(null);
@@ -149,7 +158,10 @@ export function useDictation(onText) {
       setInterim(tmp);
       cb.current((prefix + fin + tmp).replace(/\s+/g, ' ').trimStart());
     };
-    rec.onerror = e => { if (e.error === 'not-allowed') cb.current(null, '需要允许浏览器使用麦克风'); };
+    rec.onerror = e => {
+      const message = DICTATION_ERRORS[e.error];
+      if (message) cb.current(null, message);
+    };
     rec.onend = () => { recRef.current = null; setListening(false); setInterim(''); };
     recRef.current = rec;
     rec.start();
@@ -166,6 +178,7 @@ export function useVoiceRecorder() {
   const streamRef = useRef(null);
   const promiseRef = useRef(null);
   const wantedRef = useRef(false);
+  const startingRef = useRef(false);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState('');
   const supported = typeof window !== 'undefined'
@@ -182,11 +195,14 @@ export function useVoiceRecorder() {
   }, []);
 
   const start = useCallback(async () => {
-    if (!supported || recorderRef.current) return null;
+    if (!supported || recorderRef.current || startingRef.current) return null;
     wantedRef.current = true;
+    startingRef.current = true;
+    promiseRef.current = null; // never hand out the previous turn's clip
     setError('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      startingRef.current = false;
       if (!wantedRef.current) {
         stream.getTracks().forEach(track => track.stop());
         return null;
@@ -270,6 +286,7 @@ export function useVoiceRecorder() {
       setRecording(true);
       return promiseRef.current;
     } catch (err) {
+      startingRef.current = false;
       setError(err?.name === 'NotAllowedError' ? '需要允许浏览器使用麦克风' : '录音暂时不可用');
       streamRef.current?.getTracks().forEach(track => track.stop());
       streamRef.current = null;
@@ -468,4 +485,47 @@ export function useMicLevel(active) {
     };
   }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
   return level;
+}
+
+
+/* Same contract as useDictation, but the words come from the speech-recognition
+   service set in Settings (POST /api/asr) instead of the browser: the turn is
+   recorded with `recorder` (useVoiceRecorder) and transcribed when it stops.
+   Works wherever the service is reachable and keeps the learner's own words. */
+export function useServerDictation(recorder, onText, api) {
+  const [listening, setListening] = useState(false);
+  const [interim, setInterim] = useState('');
+  const baseRef = useRef('');
+  const activeRef = useRef(false);
+  const cb = useRef(onText);
+  cb.current = onText;
+
+  const stop = useCallback(async ({ discard = false } = {}) => {
+    if (!activeRef.current) return;
+    activeRef.current = false;
+    const clip = await recorder.stop();
+    if (discard || !clip?.blob?.size) { setListening(false); setInterim(''); return; }
+    setInterim('正在识别…');
+    try {
+      const audio_base64 = await blobToBase64(clip.blob);
+      const out = await api('/api/asr', { audio_base64, mime: clip.mime });
+      cb.current((baseRef.current + out.text).replace(/\s+/g, ' ').trimStart());
+    } catch (err) {
+      cb.current(null, err.message || '语音识别失败');
+    } finally {
+      setInterim('');
+      setListening(false);
+    }
+  }, [recorder, api]);
+
+  const toggle = useCallback((base = '') => {
+    if (activeRef.current) { stop(); return; }
+    Voice.stop();
+    baseRef.current = base ? base.replace(/\s*$/, ' ') : '';
+    activeRef.current = true;
+    recorder.start(); // no-op when the page already started this turn's recording
+    setListening(true);
+  }, [recorder, stop]);
+
+  return { supported: recorder.supported, listening, interim, toggle, stop };
 }

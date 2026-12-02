@@ -556,7 +556,7 @@ function Challenges({ list }) {
             }}>
             <span className="ch-no">{c.cleared ? <LuTrophy /> : i + 1}</span>
             <span className="ch-title">{c.title_zh}</span>
-            <span className="ch-state">{busy === c.key ? <><Spinner /> 正在布置关卡…</> : c.cleared ? `通过，最高 ${c.best} 分` : c.unlocked ? (c.best != null ? `最高 ${c.best} 分，再试一次` : '已解锁') : <><LuLock />再完成 {c.remaining} 场达标对话</>}</span>
+            <span className="ch-state">{busy === c.key ? <><Spinner /> 正在布置关卡…</> : c.cleared ? `通过，最高 ${c.best} 分` : c.unlocked ? (c.best != null ? `最高 ${c.best} 分，再试一次` : '已解锁') : <><LuLock />再通过 {c.remaining} 个不同场景（标准难度及以上）</>}</span>
           </button>
         ))}
       </div>

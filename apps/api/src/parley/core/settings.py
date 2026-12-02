@@ -9,11 +9,12 @@ from parley.content import prompts
 from parley.core import config
 from parley.core.context import user_settings_path
 from parley.core.errors import ApiError
-from parley.providers import llm, tts
+from parley.providers import asr, llm, tts
 
 # Environment variables that, when set, supply a key instead of the saved one,
 # so a key can live in a password manager or shell profile rather than on disk.
-ENV_KEYS = {'api_key': 'PARLEY_API_KEY', 'tts_api_key': 'PARLEY_TTS_API_KEY'}
+ENV_KEYS = {'api_key': 'PARLEY_API_KEY', 'tts_api_key': 'PARLEY_TTS_API_KEY',
+            'asr_api_key': 'PARLEY_ASR_API_KEY'}
 
 TTS_DEFAULT_VERSION = 2  # bump when the default voice engine changes
 CONFIG_LOCK = threading.RLock()
@@ -126,6 +127,8 @@ def public_config(cfg):
         out[name + '_from_env'] = bool(os.environ.get(ENV_KEYS[name], '').strip())
     out['presets'] = llm.PRESETS
     out['tts_presets'] = tts.PRESETS
+    out['asr_presets'] = asr.PRESETS
+    out['asr_ready'] = asr.enabled(cfg) and bool(cfg.get('asr_api_key'))
     out['tts_tags_active'] = tags_active(cfg)
     out['tts_ready'] = tts_ready(cfg)
     out['error_types'] = prompts.ERROR_TYPES
@@ -150,6 +153,16 @@ def update_config(data):
             raise ApiError('未知的服务商')
         if cfg['tts_provider'] not in tts.PRESETS:
             raise ApiError('未知的语音服务')
+        if cfg.get('asr_provider') not in asr.PRESETS:
+            raise ApiError('未知的语音识别服务')
+        if 'asr_provider' in data:
+            # Switching service: take its address and model, so the key below is
+            # looked up for that company and never sent to the previous one.
+            preset = asr.PRESETS[cfg['asr_provider']]
+            if 'asr_base_url' not in data:
+                cfg['asr_base_url'] = preset['base_url']
+            if 'asr_model' not in data:
+                cfg['asr_model'] = preset['model']
         # A key typed in now belongs to the address being saved with it; the current key is the one
         # saved for the current address (so a changed service never inherits another company's key).
         for secret, (store, url_key) in config.KEY_STORES.items():

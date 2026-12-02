@@ -8,7 +8,7 @@ import { api, invalidate, setQuery, streamSay, useQuery } from '../lib/api.js';
 import { useSettings } from '../lib/settings.js';
 import {
   blobToBase64, Voice, clean, sentenceFeeder, speechLevels, useBargeIn, useDictation, useMicLevel, useSpeaking,
-  useVoiceRecorder,
+  useServerDictation, useVoiceRecorder,
 } from '../lib/voice.js';
 import {
   Avatar, Button, CatTag, Confirm, ErrorBox, IconButton, Kbd, LinkButton, Sheet, Skeleton, Spinner, Steps, Tag, celebrate, useToast,
@@ -42,7 +42,10 @@ function Conversation({ initial }) {
   const [finishing, setFinishing] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [briefSheet, setBriefSheet] = useState(false);
-  const [mode, setMode] = useState(() => (Voice.Rec ? 'voice' : 'type'));
+  // Speech recognition: the service set in Settings when configured, else the browser's own.
+  const serverAsr = !!settings.asr_ready;
+  const canTalk = serverAsr || !!Voice.Rec;
+  const [mode, setMode] = useState(() => (canTalk ? 'voice' : 'type'));
   const field = useRef(null);
   const scroller = useRef(null);
   const textRef = useRef('');
@@ -58,11 +61,14 @@ function Conversation({ initial }) {
     || live !== null
   );
 
-  const dict = useDictation((value, err) => {
+  const onDictated = (value, err) => {
     if (err) return toast(err, { tone: 'warn' });
     setText(value);
-  });
+  };
+  const browserDict = useDictation(onDictated);
   const recorder = useVoiceRecorder();
+  const serverDict = useServerDictation(recorder, onDictated, api);
+  const dict = serverAsr ? serverDict : browserDict;
   const pendingAudio = useRef(null);
 
   useEffect(() => {
@@ -189,7 +195,7 @@ function Conversation({ initial }) {
     const clip = recorder.stop();
     pendingAudio.current = what === 'send' ? clip : null;
     afterStop.current = what;
-    dict.stop();
+    dict.stop({ discard: what === 'cancel' }); // a cancelled turn is not sent for recognition
   };
   const interrupt = () => {
     Voice.stop();
@@ -335,7 +341,7 @@ function Conversation({ initial }) {
                       onChange={e => setText(e.target.value)}
                       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
                     <div className="composer-tools">
-                      {Voice.Rec && <IconButton label="回到语音" onClick={() => { dict.stop(); setMode('voice'); }}><LuAudioLines /></IconButton>}
+                      {canTalk && <IconButton label="回到语音" onClick={() => { dict.stop(); setMode('voice'); }}><LuAudioLines /></IconButton>}
                       <IconButton label={`提示（${MOD} J）`} onClick={askHint}><LuLightbulb /></IconButton>
                       {dict.supported && <IconButton label={`语音输入（${MOD} M）`} className={cx('mic', dict.listening && 'listening')} onClick={() => dict.toggle(text)}><LuMic /></IconButton>}
                       <button type="submit" className="send" disabled={!text.trim() || busy} aria-label="发送">{busy ? <Spinner /> : <LuArrowUp />}</button>

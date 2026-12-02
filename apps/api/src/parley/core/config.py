@@ -45,24 +45,27 @@ DEFAULT_CONFIG = {
     'price_input': '', 'price_output': '',
     'tts_provider': 'deepseek', 'tts_base_url': 'https://api.deepseek.com', 'tts_api_key': '', 'tts_model': '',
     'tts_female': 'stella', 'tts_male': 'tide', 'tts_coach': 'stella', 'tts_tags': True, 'tts_default': 2,
-    'api_keys': {}, 'tts_api_keys': {},
+    'asr_provider': 'browser', 'asr_base_url': '', 'asr_api_key': '', 'asr_model': '',
+    'api_keys': {}, 'tts_api_keys': {}, 'asr_api_keys': {},
 }
 
-SECRETS = ('api_key', 'tts_api_key')
+SECRETS = ('api_key', 'tts_api_key', 'asr_api_key')
 
 # Keys are saved per service host, so switching service never sends one company's key to another,
 # and switching back finds the old key again. api_key / tts_api_key hold the key for the current host.
-KEY_STORES = {'api_key': ('api_keys', 'base_url'), 'tts_api_key': ('tts_api_keys', 'tts_base_url')}
+KEY_STORES = {'api_key': ('api_keys', 'base_url'), 'tts_api_key': ('tts_api_keys', 'tts_base_url'),
+              'asr_api_key': ('asr_api_keys', 'asr_base_url')}
 KEY_MAPS = {store for store, _ in KEY_STORES.values()}
 
-# Settings every user on this computer shares (one API account); everything else is per user.
 # How long voice recordings are kept (days); 0 keeps them until deleted.
 RETENTION_CHOICES = (0, 7, 30, 90, 365)
 
+# Settings every user on this computer shares (one API account); everything else is per user.
 SHARED_KEYS = {
     'provider', 'base_url', 'api_key', 'model', 'analysis_model', 'extra', 'json_mode',
     'tts_provider', 'tts_base_url', 'tts_api_key', 'tts_model', 'tts_female', 'tts_male', 'tts_coach',
     'tts_tags', 'tts_default', 'api_keys', 'tts_api_keys',
+    'asr_provider', 'asr_base_url', 'asr_api_key', 'asr_model', 'asr_api_keys',
 }
 
 

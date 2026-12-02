@@ -103,6 +103,7 @@ from .notebook import (  # noqa: F401
     _unique_values,
     create_item,
     dedupe_items,
+    dispute_item,
     enrich_item,
     update_item,
 )
