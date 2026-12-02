@@ -1,0 +1,358 @@
+[
+ {
+  "module": "parley.providers.pricing",
+  "function": "resolve",
+  "args": [
+   {},
+   "OpenAI",
+   "gpt-4o-mini-2024"
+  ],
+  "ok": {
+   "input": 1.08,
+   "output": 4.32,
+   "priced": true,
+   "source": "内置参考价"
+  }
+ },
+ {
+  "module": "parley.providers.pricing",
+  "function": "resolve",
+  "args": [
+   {
+    "price_input": " 1.5 ",
+    "price_output": "3"
+   },
+   "x",
+   "y"
+  ],
+  "ok": {
+   "input": 1.5,
+   "output": 3.0,
+   "priced": true,
+   "source": "自定义单价"
+  }
+ },
+ {
+  "module": "parley.providers.pricing",
+  "function": "resolve",
+  "args": [
+   {
+    "price_input": "-1",
+    "price_output": "3"
+   },
+   "nobody",
+   "y"
+  ],
+  "ok": {
+   "input": null,
+   "output": null,
+   "priced": false,
+   "source": "未定价"
+  }
+ },
+ {
+  "module": "parley.providers.pricing",
+  "function": "cost",
+  "args": [
+   {},
+   "deepseek",
+   "deepseek-flash",
+   123457,
+   98765
+  ],
+  "ok": [
+   0.543209,
+   {
+    "input": 2.0,
+    "output": 3.0,
+    "priced": true,
+    "source": "内置参考价"
+   }
+  ]
+ },
+ {
+  "module": "parley.providers.pricing",
+  "function": "cost",
+  "args": [
+   {},
+   "unknown",
+   "m",
+   1,
+   1
+  ],
+  "ok": [
+   null,
+   {
+    "input": null,
+    "output": null,
+    "priced": false,
+    "source": "未定价"
+   }
+  ]
+ },
+ {
+  "module": "parley.providers.pricing",
+  "function": "tts_cost",
+  "args": [
+   {},
+   "doubao",
+   "doubao-seed-tts-2.0",
+   4321
+  ],
+  "ok": [
+   1.2963,
+   {
+    "rate": 300.0,
+    "priced": true,
+    "source": "内置参考价"
+   }
+  ]
+ },
+ {
+  "module": "parley.providers.pricing",
+  "function": "tts_cost",
+  "args": [
+   {},
+   "openai",
+   "x",
+   10
+  ],
+  "ok": [
+   null,
+   {
+    "rate": null,
+    "priced": false,
+    "source": "未定价"
+   }
+  ]
+ },
+ {
+  "module": "parley.providers.asr",
+  "function": "clean_text",
+  "args": [
+   "<|en|><|NEUTRAL|>  I am   agree <|Speech|>"
+  ],
+  "ok": "I am agree"
+ },
+ {
+  "module": "parley.providers.asr",
+  "function": "endpoint",
+  "args": [
+   {
+    "asr_provider": "siliconflow"
+   }
+  ],
+  "ok": "https://api.siliconflow.cn/v1/audio/transcriptions"
+ },
+ {
+  "module": "parley.providers.asr",
+  "function": "model_name",
+  "args": [
+   {
+    "asr_provider": "openai",
+    "asr_model": " "
+   }
+  ],
+  "ok": ""
+ },
+ {
+  "module": "parley.providers.tts",
+  "function": "strip_tags",
+  "args": [
+   "[sighs] Well, [laughs softly] fine. [x]"
+  ],
+  "ok": "Well, fine. [x]"
+ },
+ {
+  "module": "parley.providers.tts",
+  "function": "guess_gender",
+  "args": [
+   " Dana "
+  ],
+  "ok": "female"
+ },
+ {
+  "module": "parley.providers.tts",
+  "function": "pick_voice",
+  "args": [
+   {
+    "tts_female": "a, b ,c",
+    "tts_male": "m1,m2"
+   },
+   {
+    "name": "Dana"
+   }
+  ],
+  "ok": "a"
+ },
+ {
+  "module": "parley.providers.tts",
+  "function": "pick_voice",
+  "args": [
+   {
+    "tts_female": "a,b,c",
+    "tts_male": "m1,m2,m3"
+   },
+   {
+    "name": "Marcus",
+    "gender": "x"
+   }
+  ],
+  "ok": "m1"
+ },
+ {
+  "module": "parley.providers.tts",
+  "function": "pick_voice",
+  "args": [
+   {
+    "tts_female": "a,b,c"
+   },
+   {
+    "name": "Marcus"
+   }
+  ],
+  "ok": "a"
+ },
+ {
+  "module": "parley.providers.tts",
+  "function": "pick_voice",
+  "args": [
+   {
+    "tts_female": "f1,f2,f3,f4"
+   },
+   {
+    "kind": "coach"
+   }
+  ],
+  "ok": "f1"
+ },
+ {
+  "module": "parley.providers.tts",
+  "function": "pick_voice",
+  "args": [
+   {},
+   {
+    "name": "x"
+   }
+  ],
+  "error": "TTSError"
+ },
+ {
+  "module": "parley.providers.tts",
+  "function": "instructions",
+  "args": [
+   {
+    "name": "Dana",
+    "role": "PM",
+    "voice": "Brisk."
+   }
+  ],
+  "ok": "You are Dana, PM, talking in a real, unscripted conversation. Brisk. Sound like a real person, not a narrator or an assistant: natural rhythm, small pauses, relaxed contractions, intonation that follows the meaning and emotion of the words. Native American English accent unless the description says otherwise."
+ },
+ {
+  "module": "parley.providers.tts",
+  "function": "instructions",
+  "args": [
+   {}
+  ],
+  "ok": "You are someone, , talking in a real, unscripted conversation.  Sound like a real person, not a narrator or an assistant: natural rhythm, small pauses, relaxed contractions, intonation that follows the meaning and emotion of the words. Native American English accent unless the description says otherwise."
+ },
+ {
+  "module": "parley.providers.tts",
+  "function": "instructions",
+  "args": [
+   {
+    "kind": "coach"
+   }
+  ],
+  "ok": "Speak like a friendly American English teacher modelling a phrase for a learner: clear, warm, natural intonation, normal conversational pace, no exaggeration."
+ },
+ {
+  "module": "parley.providers.llm",
+  "function": "estimate_tokens",
+  "args": [
+   "Hello, world! 你好世界。 It's fine."
+  ],
+  "ok": 11
+ },
+ {
+  "module": "parley.providers.llm",
+  "function": "estimate_tokens",
+  "args": [
+   ""
+  ],
+  "ok": 1
+ },
+ {
+  "module": "parley.providers.llm",
+  "function": "extract_json",
+  "args": [
+   "<think>hm</think>```json\n{\"a\": [1, 2]}\n```"
+  ],
+  "ok": {
+   "a": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "module": "parley.providers.llm",
+  "function": "extract_json",
+  "args": [
+   "nope"
+  ],
+  "error": "ValueError"
+ },
+ {
+  "module": "parley.providers.llm",
+  "function": "_tokens_from",
+  "args": [
+   {
+    "input_tokens": "7",
+    "output_tokens": 3,
+    "prompt_tokens_details": {
+     "cached_tokens": 2
+    }
+   }
+  ],
+  "ok": [
+   7,
+   3,
+   10,
+   2
+  ]
+ },
+ {
+  "module": "parley.providers.llm",
+  "function": "_retryable",
+  "args": [
+   "模型服务返回 503。"
+  ],
+  "ok": true
+ },
+ {
+  "module": "parley.providers.llm",
+  "function": "_retryable",
+  "args": [
+   "模型服务返回 401。"
+  ],
+  "ok": false
+ },
+ {
+  "module": "parley.providers.llm",
+  "function": "_retryable",
+  "args": [
+   "Connection reset"
+  ],
+  "ok": true
+ },
+ {
+  "module": "parley.providers.llm",
+  "function": "_endpoint",
+  "args": [
+   "https://api.x.com/v1/"
+  ],
+  "ok": "https://api.x.com/v1/chat/completions"
+ }
+]

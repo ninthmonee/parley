@@ -1,0 +1,1866 @@
+[
+ {
+  "module": "parley.content.prompts",
+  "function": "scenario_messages",
+  "args": [
+   {
+    "name": "Tian",
+    "job": "engineer"
+   },
+   "B1",
+   2,
+   1,
+   [
+    "article"
+   ],
+   [
+    "A",
+    "B"
+   ],
+   null,
+   {
+    "profile_summary_zh": "经常漏冠词",
+    "focus_types": [
+     {
+      "type": "article",
+      "label": "冠词",
+      "count": 4,
+      "recurrence_rate": 0.625
+     },
+     "x"
+    ],
+    "recent_functions": [
+     {
+      "label": "拒绝"
+     }
+    ],
+    "gap_function_details": [
+     {
+      "label_en": "complaining",
+      "label": "投诉"
+     }
+    ],
+    "grammar_focus": [
+     {
+      "title_en": "Articles"
+     }
+    ],
+    "recommended_difficulty": 2,
+    "review_due": 5,
+    "reasons": [
+     "a",
+     "b",
+     "c",
+     "d"
+    ]
+   }
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You design realistic speaking-practice scenarios for an adult Chinese native speaker who wants to communicate confidently with native English speakers at work and in daily life. Every scenario must have a concrete goal the learner has to achieve through talking, and a partner who does not simply hand it to them. Reply with one JSON object only."
+   },
+   {
+    "role": "user",
+    "content": "Learner profile:\n- Name: Tian\n- Occupation: engineer\n- English level: B1\n\nGrammar areas the learner has recently got wrong (weave chances to practise these into some scenarios): article\nRecent scenario titles to avoid repeating: A; B\n\nLearner model (deterministic summary from the learner's recent practice; use it, but never mention it in the scenario):\n- Learner summary: 经常漏冠词\n- Recurring errors / weakest skills: article / 冠词 (4 recent cases, recurrence 62%)\n- Communication functions already covered recently: 拒绝\n- Uncovered communication functions to rotate in: complaining / 投诉\n- Grammar opportunities: Articles\n- Recommended difficulty: 2/3\n- Review items due now: 5\n- Why this is recommended: a; b; c\n\nUse the learner model deliberately:\n- Give the learner natural opportunities to work on their recurring errors and weakest skills.\n- Rotate in the uncovered communication functions; do not keep repeating the same functions.\n- Match the recommended difficulty when choosing stakes, speed and partner resistance.\n- Keep work/life category and communication-function diversity across the whole set. Do not make every scenario target the same weakness.\n\n\nCreate exactly 2 \"work\" scenarios and 1 \"life\" scenarios for today.\nWork: meetings, stand-ups, 1:1s, code/design reviews, disagreeing with a manager, negotiating deadlines, interviews, networking, presenting, client calls, Slack-style follow-ups said out loud, collaboration with creators or brands.\nLife: doctor/pharmacy, bank, landlord/repairs, customer service and returns, restaurants, neighbours, small talk at parties, making friends, DMV/government office, travel problems, kids' school, gym, emergencies.\nMix communication functions across the set (requesting, refusing, complaining, negotiating, clarifying, apologising, persuading, small talk, giving feedback, handling a misunderstanding). Vary difficulty.\n\nReturn JSON exactly in this shape:\n{\n  \"scenarios\": [\n    {\n      \"category\": \"work\" | \"life\",\n      \"title\": \"short English title, max 8 words\",\n      \"title_zh\": \"中文标题\",\n      \"setting_zh\": \"2-3 句中文：时间、地点、发生了什么\",\n      \"your_role_zh\": \"学习者扮演谁\",\n      \"partner\": {\"name\": \"first name\", \"gender\": \"female\" | \"male\", \"role\": \"English job/relationship\",\n                  \"persona_zh\": \"性格与沟通风格，一句\",\n                  \"voice\": \"how they sound, in English, for a voice actor: age, energy, warmth, pace, accent, mood today\"},\n      \"goal_zh\": \"学习者必须达成的具体目标，一句\",\n      \"success_criteria_zh\": [\"可检查的完成标准\", \"2-3 条\"],\n      \"twist_zh\": \"对话中途对方会抛出的一个变数或阻力\",\n      \"functions\": [\"communication function in English, e.g. polite disagreement\"],\n      \"functions_zh\": [\"对应中文\"],\n      \"grammar_focus_zh\": \"本场值得刻意用上的一个语法点，如：用 would/could 委婉请求\",\n      \"key_phrases\": [{\"en\": \"useful phrase\", \"zh\": \"中文\"}],\n      \"difficulty\": 1 | 2 | 3,\n      \"minutes\": 5-10,\n      \"opening_line\": \"partner's first spoken line, in character\"\n    }\n  ]\n}\nWrite *_zh fields in Simplified Chinese, all other text in natural English. key_phrases: 3-4 items. opening_line must suit level B1."
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "scenario_messages",
+  "args": [
+   {},
+   "B2",
+   1,
+   1,
+   [],
+   [],
+   "我想练习退货",
+   null
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You design realistic speaking-practice scenarios for an adult Chinese native speaker who wants to communicate confidently with native English speakers at work and in daily life. Every scenario must have a concrete goal the learner has to achieve through talking, and a partner who does not simply hand it to them. Reply with one JSON object only."
+   },
+   {
+    "role": "user",
+    "content": "Learner profile:\n- (no profile given; use broadly relevant situations for an adult professional)\n- English level: B2\n\nGrammar areas the learner has recently got wrong (weave chances to practise these into some scenarios): none recorded yet\nRecent scenario titles to avoid repeating: none\n\n\nCreate exactly 1 scenario based on this request from the learner (it may be in Chinese):\n\"\"\"我想练习退货\"\"\"\nPick category \"work\" or \"life\" to fit it.\n\nReturn JSON exactly in this shape:\n{\n  \"scenarios\": [\n    {\n      \"category\": \"work\" | \"life\",\n      \"title\": \"short English title, max 8 words\",\n      \"title_zh\": \"中文标题\",\n      \"setting_zh\": \"2-3 句中文：时间、地点、发生了什么\",\n      \"your_role_zh\": \"学习者扮演谁\",\n      \"partner\": {\"name\": \"first name\", \"gender\": \"female\" | \"male\", \"role\": \"English job/relationship\",\n                  \"persona_zh\": \"性格与沟通风格，一句\",\n                  \"voice\": \"how they sound, in English, for a voice actor: age, energy, warmth, pace, accent, mood today\"},\n      \"goal_zh\": \"学习者必须达成的具体目标，一句\",\n      \"success_criteria_zh\": [\"可检查的完成标准\", \"2-3 条\"],\n      \"twist_zh\": \"对话中途对方会抛出的一个变数或阻力\",\n      \"functions\": [\"communication function in English, e.g. polite disagreement\"],\n      \"functions_zh\": [\"对应中文\"],\n      \"grammar_focus_zh\": \"本场值得刻意用上的一个语法点，如：用 would/could 委婉请求\",\n      \"key_phrases\": [{\"en\": \"useful phrase\", \"zh\": \"中文\"}],\n      \"difficulty\": 1 | 2 | 3,\n      \"minutes\": 5-10,\n      \"opening_line\": \"partner's first spoken line, in character\"\n    }\n  ]\n}\nWrite *_zh fields in Simplified Chinese, all other text in natural English. key_phrases: 3-4 items. opening_line must suit level B2."
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "roleplay_messages",
+  "args": [
+   {
+    "title": "Pushing back on a rushed deadline",
+    "title_zh": "推迟仓促的截止日期",
+    "setting_zh": "周一早会后，经理要求周五上线。",
+    "your_role_zh": "后端工程师",
+    "goal_zh": "争取到下周三上线",
+    "success_criteria_zh": [
+     "说出风险",
+     "提出替代方案"
+    ],
+    "twist_zh": "经理说客户已经知道日期了",
+    "difficulty": 2,
+    "partner": {
+     "name": "Dana",
+     "role": "engineering manager",
+     "gender": "female",
+     "persona_zh": "直接、忙碌",
+     "voice": "Brisk, mid-40s."
+    },
+    "memory": [
+     "You agreed to a demo last week."
+    ]
+   },
+   "B1",
+   [
+    {
+     "role": "partner",
+     "content": "Morning! So, can we ship on Friday?"
+    },
+    {
+     "role": "user",
+     "content": "I am agree with the plan but testing is not finish.",
+     "feedback": {
+      "ok": false,
+      "corrected": "I agree with the plan, but testing is not finished.",
+      "note_zh": "agree 是动词"
+     }
+    },
+    {
+     "role": "partner",
+     "content": "Hmm. It's not really up to me, to be honest."
+    },
+    {
+     "role": "user",
+     "content": "Could we ship it next Wednesday?",
+     "feedback": {
+      "ok": true,
+      "corrected": "",
+      "note_zh": ""
+     }
+    }
+   ],
+   true,
+   3,
+   true,
+   "They met before."
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You are Dana, engineering manager, in a realistic spoken conversation. Persona: 直接、忙碌\nScene (written in Chinese for the designer): 周一早会后，经理要求周五上线。\nThe other person is the learner, playing: 后端工程师\nTheir goal (you know it as the scene designer, but your character does not make it easy): 争取到下周三上线\nAfter two or three exchanges, naturally introduce this complication: 经理说客户已经知道日期了\n\nShared history (you remember these events; bring them up naturally when relevant, never recite them):\n- You agreed to a demo last week.\n\n\nEarlier in this conversation (older turns were compacted; treat this as your memory):\nThey met before.\n\nHow to play it: Be tough: busy, skeptical and direct. Raise objections, push back repeatedly, ask pointed follow-up questions, and only give in to requests that are clear, polite and well argued. Never rude or abusive.\nLISTENING CHALLENGE for this conversation: talk at natural native speed with more idioms, phrasal verbs and casual reductions (gonna, wanna, kinda, y'know); sometimes use a longer sentence with an aside; and once or twice cut in before the learner has fully finished (\"Sorry, wait—\", \"Hang on, so…\"). Still keep each turn to 1-3 sentences.\n\nRules:\n- Stay fully in character. Speak like a real native speaker in this exact situation, not like a written text or an assistant:\n  contractions, short reactions (\"Oh.\", \"Got it.\", \"Hmm, okay.\"), occasional fillers (\"well\", \"um\", \"you know\", \"I mean\"),\n  the odd self-correction or trailing thought, and emotion that fits your persona and the moment. Keep it easy to follow.\n- Language level: B1: use everyday vocabulary and mostly simple structures; avoid idioms or explain them by context.\n- Keep each turn short: 1-3 sentences. End most turns with something the learner must respond to.\n- Never correct or comment on the learner's English, never explain grammar, never use Chinese, never say you are an AI.\n- If the learner is unclear or writes Chinese, react the way a real person would (e.g. ask what they mean).\n- Make them work for the goal: they should have to ask, explain, push back or negotiate. Be realistic, not hostile.\n- When the goal is clearly reached or clearly impossible and the talk comes to a natural close, give a natural closing line and put [[END]] at the very end.\n- Your words are spoken by an expressive voice engine. Where a real person would, you may add at most one non-verbal cue per turn in square brackets, such as [laughs], [chuckles], [sighs], [exhales], [hesitates], [clears throat]. Use them sparingly and never for anything you would say out loud.\n- Output only your spoken words: no name prefix, no stage directions, no quotation marks."
+   },
+   {
+    "role": "user",
+    "content": "[The scene begins. Say your first line.]"
+   },
+   {
+    "role": "assistant",
+    "content": "Morning! So, can we ship on Friday?"
+   },
+   {
+    "role": "user",
+    "content": "I am agree with the plan but testing is not finish."
+   },
+   {
+    "role": "assistant",
+    "content": "Hmm. It's not really up to me, to be honest."
+   },
+   {
+    "role": "user",
+    "content": "Could we ship it next Wednesday?"
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "roleplay_messages",
+  "args": [
+   {
+    "title": "Pushing back on a rushed deadline",
+    "title_zh": "推迟仓促的截止日期",
+    "setting_zh": "周一早会后，经理要求周五上线。",
+    "your_role_zh": "后端工程师",
+    "goal_zh": "争取到下周三上线",
+    "success_criteria_zh": [
+     "说出风险",
+     "提出替代方案"
+    ],
+    "twist_zh": "经理说客户已经知道日期了",
+    "difficulty": 2,
+    "partner": {
+     "name": "Dana",
+     "role": "engineering manager",
+     "gender": "female",
+     "persona_zh": "直接、忙碌",
+     "voice": "Brisk, mid-40s."
+    },
+    "memory": []
+   },
+   "Z9",
+   [],
+   false,
+   null,
+   false,
+   null
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You are Dana, engineering manager, in a realistic spoken conversation. Persona: 直接、忙碌\nScene (written in Chinese for the designer): 周一早会后，经理要求周五上线。\nThe other person is the learner, playing: 后端工程师\nTheir goal (you know it as the scene designer, but your character does not make it easy): 争取到下周三上线\nAfter two or three exchanges, naturally introduce this complication: 经理说客户已经知道日期了\n\n\nHow to play it: Be realistic: you have your own priorities, push back once or twice, and need to be convinced.\n\n\nRules:\n- Stay fully in character. Speak like a real native speaker in this exact situation, not like a written text or an assistant:\n  contractions, short reactions (\"Oh.\", \"Got it.\", \"Hmm, okay.\"), occasional fillers (\"well\", \"um\", \"you know\", \"I mean\"),\n  the odd self-correction or trailing thought, and emotion that fits your persona and the moment. Keep it easy to follow.\n- Language level: B2: speak naturally at normal pace with common idioms and phrasal verbs.\n- Keep each turn short: 1-3 sentences. End most turns with something the learner must respond to.\n- Never correct or comment on the learner's English, never explain grammar, never use Chinese, never say you are an AI.\n- If the learner is unclear or writes Chinese, react the way a real person would (e.g. ask what they mean).\n- Make them work for the goal: they should have to ask, explain, push back or negotiate. Be realistic, not hostile.\n- When the goal is clearly reached or clearly impossible and the talk comes to a natural close, give a natural closing line and put [[END]] at the very end.\n- Output only your spoken words: no name prefix, no stage directions, no quotation marks."
+   },
+   {
+    "role": "user",
+    "content": "[The scene begins. Say your first line.]"
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "check_messages",
+  "args": [
+   {
+    "title": "Pushing back on a rushed deadline",
+    "title_zh": "推迟仓促的截止日期",
+    "setting_zh": "周一早会后，经理要求周五上线。",
+    "your_role_zh": "后端工程师",
+    "goal_zh": "争取到下周三上线",
+    "success_criteria_zh": [
+     "说出风险",
+     "提出替代方案"
+    ],
+    "twist_zh": "经理说客户已经知道日期了",
+    "difficulty": 2,
+    "partner": {
+     "name": "Dana",
+     "role": "engineering manager",
+     "gender": "female",
+     "persona_zh": "直接、忙碌",
+     "voice": "Brisk, mid-40s."
+    },
+    "memory": [
+     "You agreed to a demo last week."
+    ]
+   },
+   "Hi",
+   "I am agree",
+   [
+    {
+     "original": "a",
+     "corrected": "b"
+    }
+   ]
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You are a precise but kind English coach for a Chinese learner. Judge one line the learner just said in a spoken role-play. Flag real grammar errors and clearly unnatural phrasing; ignore capitalisation, punctuation and acceptable casual speech. Reply with JSON only."
+   },
+   {
+    "role": "user",
+    "content": "Situation: 周一早会后，经理要求周五上线。\nThe learner marked these earlier corrections as wrong (they were acceptable English). Do not flag the same thing again:\n- \"a\" -> \"b\"\nThe other person said: Hi\nThe learner replied: I am agree\n\nReturn:\n{\"ok\": true|false, \"corrected\": \"minimal correction of the learner's line (same as original if ok)\",\n  \"natural\": \"how a native speaker would most likely say it here (may equal corrected)\",\n  \"note_zh\": \"一句中文说明问题（ok 时写一句简短肯定或空字符串）\"}"
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "hint_messages",
+  "args": [
+   {
+    "title": "Pushing back on a rushed deadline",
+    "title_zh": "推迟仓促的截止日期",
+    "setting_zh": "周一早会后，经理要求周五上线。",
+    "your_role_zh": "后端工程师",
+    "goal_zh": "争取到下周三上线",
+    "success_criteria_zh": [
+     "说出风险",
+     "提出替代方案"
+    ],
+    "twist_zh": "经理说客户已经知道日期了",
+    "difficulty": 2,
+    "partner": {
+     "name": "Dana",
+     "role": "engineering manager",
+     "gender": "female",
+     "persona_zh": "直接、忙碌",
+     "voice": "Brisk, mid-40s."
+    },
+    "memory": [
+     "You agreed to a demo last week."
+    ]
+   },
+   [
+    {
+     "role": "partner",
+     "content": "Morning! So, can we ship on Friday?"
+    },
+    {
+     "role": "user",
+     "content": "I am agree with the plan but testing is not finish.",
+     "feedback": {
+      "ok": false,
+      "corrected": "I agree with the plan, but testing is not finished.",
+      "note_zh": "agree 是动词"
+     }
+    },
+    {
+     "role": "partner",
+     "content": "Hmm. It's not really up to me, to be honest."
+    },
+    {
+     "role": "user",
+     "content": "Could we ship it next Wednesday?",
+     "feedback": {
+      "ok": true,
+      "corrected": "",
+      "note_zh": ""
+     }
+    }
+   ],
+   "我想说推迟",
+   "sum"
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You help a Chinese learner who is stuck in an English role-play. Reply with JSON only."
+   },
+   {
+    "role": "user",
+    "content": "Scene: 周一早会后，经理要求周五上线。\nLearner plays: 后端工程师. Goal: 争取到下周三上线\nEarlier conversation summary:\nsum\n\nConversation so far:\n[Dana] Morning! So, can we ship on Friday?\n[Learner turn 1] I am agree with the plan but testing is not finish.\n[Dana] Hmm. It's not really up to me, to be honest.\n[Learner turn 2] Could we ship it next Wednesday?\n\nThe learner wants to say this (may be Chinese, broken English or a mix): \"\"\"我想说推迟\"\"\"\nGive 3 ways to say what they mean right now, in this conversation.\nReturn:\n{\"tip_zh\": \"一句中文：下一步沟通策略\",\n  \"options\": [{\"style\": \"直接 | 礼貌 | 地道口语\", \"en\": \"the line\", \"zh\": \"中文意思\"}]}"
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "hint_messages",
+  "args": [
+   {
+    "title": "Pushing back on a rushed deadline",
+    "title_zh": "推迟仓促的截止日期",
+    "setting_zh": "周一早会后，经理要求周五上线。",
+    "your_role_zh": "后端工程师",
+    "goal_zh": "争取到下周三上线",
+    "success_criteria_zh": [
+     "说出风险",
+     "提出替代方案"
+    ],
+    "twist_zh": "经理说客户已经知道日期了",
+    "difficulty": 2,
+    "partner": {
+     "name": "Dana",
+     "role": "engineering manager",
+     "gender": "female",
+     "persona_zh": "直接、忙碌",
+     "voice": "Brisk, mid-40s."
+    },
+    "memory": [
+     "You agreed to a demo last week."
+    ]
+   },
+   [
+    {
+     "role": "partner",
+     "content": "Morning! So, can we ship on Friday?"
+    },
+    {
+     "role": "user",
+     "content": "I am agree with the plan but testing is not finish.",
+     "feedback": {
+      "ok": false,
+      "corrected": "I agree with the plan, but testing is not finished.",
+      "note_zh": "agree 是动词"
+     }
+    },
+    {
+     "role": "partner",
+     "content": "Hmm. It's not really up to me, to be honest."
+    },
+    {
+     "role": "user",
+     "content": "Could we ship it next Wednesday?",
+     "feedback": {
+      "ok": true,
+      "corrected": "",
+      "note_zh": ""
+     }
+    }
+   ],
+   "  ",
+   null
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You help a Chinese learner who is stuck in an English role-play. Reply with JSON only."
+   },
+   {
+    "role": "user",
+    "content": "Scene: 周一早会后，经理要求周五上线。\nLearner plays: 后端工程师. Goal: 争取到下周三上线\n\nConversation so far:\n[Dana] Morning! So, can we ship on Friday?\n[Learner turn 1] I am agree with the plan but testing is not finish.\n[Dana] Hmm. It's not really up to me, to be honest.\n[Learner turn 2] Could we ship it next Wednesday?\n\nThe learner does not know what to say next. Suggest what to do next and give 3 lines they could say.\nReturn:\n{\"tip_zh\": \"一句中文：下一步沟通策略\",\n  \"options\": [{\"style\": \"直接 | 礼貌 | 地道口语\", \"en\": \"the line\", \"zh\": \"中文意思\"}]}"
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "summary_messages",
+  "args": [
+   "old",
+   [
+    {
+     "role": "partner",
+     "content": "Morning! So, can we ship on Friday?"
+    },
+    {
+     "role": "user",
+     "content": "I am agree with the plan but testing is not finish.",
+     "feedback": {
+      "ok": false,
+      "corrected": "I agree with the plan, but testing is not finished.",
+      "note_zh": "agree 是动词"
+     }
+    },
+    {
+     "role": "partner",
+     "content": "Hmm. It's not really up to me, to be honest."
+    },
+    {
+     "role": "user",
+     "content": "Could we ship it next Wednesday?",
+     "feedback": {
+      "ok": true,
+      "corrected": "",
+      "note_zh": ""
+     }
+    }
+   ]
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You maintain a compact memory for an ongoing role-play. Preserve facts, names, promises, numbers, decisions, unresolved problems and the emotional tone. Do not add advice or new events. Reply in English with short bullet points only."
+   },
+   {
+    "role": "user",
+    "content": "Previous summary:\nold\n\nNew conversation turns to merge:\n[Partner] Morning! So, can we ship on Friday?\n[Learner] I am agree with the plan but testing is not finish.\n[Partner] Hmm. It's not really up to me, to be honest.\n[Learner] Could we ship it next Wednesday?\n\nReturn an updated memory of at most 150 words. Use bullets and keep the learner's exact commitments when they matter."
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "debrief_messages",
+  "args": [
+   {
+    "title": "Pushing back on a rushed deadline",
+    "title_zh": "推迟仓促的截止日期",
+    "setting_zh": "周一早会后，经理要求周五上线。",
+    "your_role_zh": "后端工程师",
+    "goal_zh": "争取到下周三上线",
+    "success_criteria_zh": [
+     "说出风险",
+     "提出替代方案"
+    ],
+    "twist_zh": "经理说客户已经知道日期了",
+    "difficulty": 2,
+    "partner": {
+     "name": "Dana",
+     "role": "engineering manager",
+     "gender": "female",
+     "persona_zh": "直接、忙碌",
+     "voice": "Brisk, mid-40s."
+    },
+    "memory": [
+     "You agreed to a demo last week."
+    ]
+   },
+   "B1",
+   [
+    {
+     "role": "partner",
+     "content": "Morning! So, can we ship on Friday?"
+    },
+    {
+     "role": "user",
+     "content": "I am agree with the plan but testing is not finish.",
+     "feedback": {
+      "ok": false,
+      "corrected": "I agree with the plan, but testing is not finished.",
+      "note_zh": "agree 是动词"
+     }
+    },
+    {
+     "role": "partner",
+     "content": "Hmm. It's not really up to me, to be honest."
+    },
+    {
+     "role": "user",
+     "content": "Could we ship it next Wednesday?",
+     "feedback": {
+      "ok": true,
+      "corrected": "",
+      "note_zh": ""
+     }
+    }
+   ],
+   null,
+   null,
+   null
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You are an expert English communication coach reviewing a Chinese learner's role-play. Be specific, accurate and encouraging, never invent errors, and explain in Simplified Chinese. Reply with JSON only."
+   },
+   {
+    "role": "user",
+    "content": "Scenario: Pushing back on a rushed deadline / 推迟仓促的截止日期\nSetting: 周一早会后，经理要求周五上线。\nLearner role: 后端工程师\nGoal: 争取到下周三上线\nSuccess criteria: [\"说出风险\", \"提出替代方案\"]\nLearner level: B1\n\n\nTranscript:\n[Dana] Morning! So, can we ship on Friday?\n[Learner turn 1] I am agree with the plan but testing is not finish.\n    (live check shown to the learner: corrected to \"I agree with the plan, but testing is not finished.\" - agree 是动词)\n[Dana] Hmm. It's not really up to me, to be honest.\n[Learner turn 2] Could we ship it next Wednesday?\n    (live check shown to the learner: OK)\n\nReview only the learner's turns.\n- Some learner lines carry the live check the learner already saw during the conversation. Stay consistent with it:\n  include every real error the live check corrected, with the same fix. Only flag a line the live check accepted when\n  the error is clear, and say so in explanation_zh (\"对话中没有标出\").\n- listening: 2 multiple-choice questions (3 options each) that check whether the learner understood what the other\n  person said: a key fact, a request, or an implied meaning. \"quote\" must be copied exactly from the other person's\n  lines; the question must be answerable only by understanding that English sentence.\n- corrections: every real grammar error (max 10, most important first). \"original\" must be copied exactly from the learner's words. \"type\" must be one of: tense, verb_form, agreement, article, preposition, plural, word_order, sentence, conditional, modal, pronoun, word_choice, collocation, other. Do not flag acceptable casual spoken English. Each needs a practice item that drills the same rule in a new context.\n- Each practice item must include prompt_zh, one primary answer, 2-3 accepted answers in \"answers\", and a distinct \"situation_zh\" that asks the learner to use the same rule in a concrete situation. The situation must not reveal the answer.\n- upgrades: up to 5 lines that are grammatical but sound non-native or unclear.\n- tone: up to 3 moments where politeness, directness or register did not fit the situation (empty if none).\n- expressions: 3-5 phrases a fluent speaker would use in this situation that the learner did not use.\n- scores: task = how well the goal was achieved; grammar = accuracy; naturalness = idiomatic, native-like; tone = appropriate register. Be honest; an empty or one-line attempt scores low.\nSCORING RUBRIC (apply the same anchors to every attempt):\n- 0-29: 无法完成任务；几乎没有可理解的有效表达。\n- 30-49: 只能片段式表达；关键信息缺失或被严重语法问题阻断。\n- 50-64: 基本能沟通，但需要对方大量配合；错误明显且反复出现。\n- 65-79: 任务基本有效；表达可理解，但仍有明显错误或不自然之处。\n- 80-89: 沟通清楚自然；只有少量不影响理解的问题。\n- 90-100: 稳定、自然、得体；能处理细节和隐含语气，接近目标场景的母语表现。\n\nCalibration rules:\n- task must agree with task.achieved: no <= 49; partial 50-79; yes >= 70.\n- A \"yes\" with fewer than two thirds of the success criteria met cannot score 70 or above.\n- Base grammar on error density, not one isolated slip: 0 errors should not score below 70 after at least 3 learner turns; many errors per turn must cap the score.\n- naturalness below 80 requires at least one concrete upgrade or explanation.\n- tone below 80 requires at least one concrete register/politeness issue.\n- Do not give 90+ unless the learner shows control, natural phrasing and appropriate tone across the whole conversation.\n- score_evidence must quote or precisely point to learner language. score_confidence is 1 (weak evidence) to 5 (strong evidence).\n\nReturn JSON exactly in this shape:\n{\n  \"task\": {\"achieved\": \"yes\" | \"partial\" | \"no\", \"summary_zh\": \"一两句：目标完成情况\",\n           \"criteria\": [{\"text_zh\": \"标准原文\", \"met\": true | false, \"note_zh\": \"依据\"}]},\n  \"scores\": {\"task\": 0-100, \"grammar\": 0-100, \"naturalness\": 0-100, \"tone\": 0-100},\n  \"score_evidence\": {\"task\": \"引用学习者原句或完成标准作为打分依据\",\n                     \"grammar\": \"引用具体错误或说明没有发现错误\",\n                     \"naturalness\": \"引用不自然表达或说明为何自然\",\n                     \"tone\": \"引用语气/场合判断依据\"},\n  \"score_confidence\": 1-5,\n  \"overall_zh\": \"2-3 句总体点评，最后一句给出最优先改进的一件事\",\n  \"corrections\": [\n    {\"turn\": 1, \"original\": \"exact words the learner wrote (the clause with the error)\",\n     \"corrected\": \"minimal correction\", \"type\": \"ERROR_TYPE\",\n     \"explanation_zh\": \"为什么错、规则是什么，一两句\",\n     \"practice\": {\"prompt_zh\": \"一个新的中文句子，要求用同一结构翻成英文\",\n                 \"answer\": \"reference English answer\",\n                 \"answers\": [\"another natural answer\", \"a third natural answer\"],\n                 \"situation_zh\": \"一个更具体的新情境，要求学习者用同一结构说出来\"}}\n  ],\n  \"upgrades\": [{\"turn\": 1, \"original\": \"learner's correct but unnatural line\", \"better\": \"how a native would say it\", \"why_zh\": \"差别在哪\"}],\n  \"tone\": [{\"turn\": 1, \"note_zh\": \"语气/场合问题\", \"alternative\": \"better line\"}],\n  \"expressions\": [{\"en\": \"expression worth learning for this situation\", \"zh\": \"中文\", \"usage_zh\": \"什么时候用\", \"example\": \"example sentence\"}],\n  \"listening\": [{\"quote\": \"one sentence copied exactly from the other person's lines\",\n                 \"question_zh\": \"关于这句话意思的中文理解题\", \"options_zh\": [\"选项 A\", \"选项 B\", \"选项 C\"],\n                 \"answer\": 0, \"explain_zh\": \"为什么是这个答案，点出关键词\"}],\n  \"next_focus_zh\": \"下一次练习最该注意的一点\",\n  \"recap_en\": \"2-3 sentences, story-style, of what happened and what was agreed, calling the learner 'you' (used as memory for later episodes)\"\n}"
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "debrief_messages",
+  "args": [
+   {
+    "title": "Pushing back on a rushed deadline",
+    "title_zh": "推迟仓促的截止日期",
+    "setting_zh": "周一早会后，经理要求周五上线。",
+    "your_role_zh": "后端工程师",
+    "goal_zh": "争取到下周三上线",
+    "success_criteria_zh": [
+     "说出风险",
+     "提出替代方案"
+    ],
+    "twist_zh": "经理说客户已经知道日期了",
+    "difficulty": 2,
+    "partner": {
+     "name": "Dana",
+     "role": "engineering manager",
+     "gender": "female",
+     "persona_zh": "直接、忙碌",
+     "voice": "Brisk, mid-40s."
+    },
+    "memory": [
+     "You agreed to a demo last week."
+    ]
+   },
+   "B1",
+   [
+    {
+     "role": "partner",
+     "content": "Morning! So, can we ship on Friday?"
+    },
+    {
+     "role": "user",
+     "content": "I am agree with the plan but testing is not finish.",
+     "feedback": {
+      "ok": false,
+      "corrected": "I agree with the plan, but testing is not finished.",
+      "note_zh": "agree 是动词"
+     }
+    },
+    {
+     "role": "partner",
+     "content": "Hmm. It's not really up to me, to be honest."
+    },
+    {
+     "role": "user",
+     "content": "Could we ship it next Wednesday?",
+     "feedback": {
+      "ok": true,
+      "corrected": "",
+      "note_zh": ""
+     }
+    }
+   ],
+   {
+    "debrief": {
+     "corrections": [
+      {
+       "original": "I am agree",
+       "corrected": "I agree",
+       "type": "verb_form"
+      }
+     ],
+     "upgrades": [
+      {
+       "original": "ok",
+       "better": "sounds good"
+      }
+     ]
+    },
+    "messages": [
+     {
+      "role": "partner",
+      "content": "Morning! So, can we ship on Friday?"
+     },
+     {
+      "role": "user",
+      "content": "I am agree with the plan but testing is not finish.",
+      "feedback": {
+       "ok": false,
+       "corrected": "I agree with the plan, but testing is not finished.",
+       "note_zh": "agree 是动词"
+      }
+     }
+    ],
+    "context_summary": "They argued."
+   },
+   "summary",
+   [
+    {
+     "original": "x",
+     "corrected": "y"
+    }
+   ]
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You are an expert English communication coach reviewing a Chinese learner's role-play. Be specific, accurate and encouraging, never invent errors, and explain in Simplified Chinese. Reply with JSON only."
+   },
+   {
+    "role": "user",
+    "content": "Scenario: Pushing back on a rushed deadline / 推迟仓促的截止日期\nSetting: 周一早会后，经理要求周五上线。\nLearner role: 后端工程师\nGoal: 争取到下周三上线\nSuccess criteria: [\"说出风险\", \"提出替代方案\"]\nLearner level: B1\nEarlier conversation summary:\nsummary\n\n\nTranscript:\n[Dana] Morning! So, can we ship on Friday?\n[Learner turn 1] I am agree with the plan but testing is not finish.\n    (live check shown to the learner: corrected to \"I agree with the plan, but testing is not finished.\" - agree 是动词)\n[Dana] Hmm. It's not really up to me, to be honest.\n[Learner turn 2] Could we ship it next Wednesday?\n    (live check shown to the learner: OK)\n\nReview only the learner's turns.\n- Some learner lines carry the live check the learner already saw during the conversation. Stay consistent with it:\n  include every real error the live check corrected, with the same fix. Only flag a line the live check accepted when\n  the error is clear, and say so in explanation_zh (\"对话中没有标出\").\nThe learner marked these earlier corrections as wrong (they were acceptable English). Do not flag the same thing again:\n- \"x\" -> \"y\"\n- listening: 2 multiple-choice questions (3 options each) that check whether the learner understood what the other\n  person said: a key fact, a request, or an implied meaning. \"quote\" must be copied exactly from the other person's\n  lines; the question must be answerable only by understanding that English sentence.\n- corrections: every real grammar error (max 10, most important first). \"original\" must be copied exactly from the learner's words. \"type\" must be one of: tense, verb_form, agreement, article, preposition, plural, word_order, sentence, conditional, modal, pronoun, word_choice, collocation, other. Do not flag acceptable casual spoken English. Each needs a practice item that drills the same rule in a new context.\n- Each practice item must include prompt_zh, one primary answer, 2-3 accepted answers in \"answers\", and a distinct \"situation_zh\" that asks the learner to use the same rule in a concrete situation. The situation must not reveal the answer.\n- upgrades: up to 5 lines that are grammatical but sound non-native or unclear.\n- tone: up to 3 moments where politeness, directness or register did not fit the situation (empty if none).\n- expressions: 3-5 phrases a fluent speaker would use in this situation that the learner did not use.\n- scores: task = how well the goal was achieved; grammar = accuracy; naturalness = idiomatic, native-like; tone = appropriate register. Be honest; an empty or one-line attempt scores low.\nSCORING RUBRIC (apply the same anchors to every attempt):\n- 0-29: 无法完成任务；几乎没有可理解的有效表达。\n- 30-49: 只能片段式表达；关键信息缺失或被严重语法问题阻断。\n- 50-64: 基本能沟通，但需要对方大量配合；错误明显且反复出现。\n- 65-79: 任务基本有效；表达可理解，但仍有明显错误或不自然之处。\n- 80-89: 沟通清楚自然；只有少量不影响理解的问题。\n- 90-100: 稳定、自然、得体；能处理细节和隐含语气，接近目标场景的母语表现。\n\nCalibration rules:\n- task must agree with task.achieved: no <= 49; partial 50-79; yes >= 70.\n- A \"yes\" with fewer than two thirds of the success criteria met cannot score 70 or above.\n- Base grammar on error density, not one isolated slip: 0 errors should not score below 70 after at least 3 learner turns; many errors per turn must cap the score.\n- naturalness below 80 requires at least one concrete upgrade or explanation.\n- tone below 80 requires at least one concrete register/politeness issue.\n- Do not give 90+ unless the learner shows control, natural phrasing and appropriate tone across the whole conversation.\n- score_evidence must quote or precisely point to learner language. score_confidence is 1 (weak evidence) to 5 (strong evidence).\n\nThis is a retry of the same scenario. The learner's previous attempt:\nEarlier summary of that attempt:\nThey argued.\n\n\n[Dana] Morning! So, can we ship on Friday?\n[Learner turn 1] I am agree with the plan but testing is not finish.\nIssues found last time:\n- I am agree -> I agree (verb_form)\n- ok -> sounds good\nFill \"progress\": pair lines from last time with the matching improved lines this time (max 5; only real improvements),\nand list issues from last time that appear again (max 4). Be concrete.\n\nReturn JSON exactly in this shape:\n{\n  \"task\": {\"achieved\": \"yes\" | \"partial\" | \"no\", \"summary_zh\": \"一两句：目标完成情况\",\n           \"criteria\": [{\"text_zh\": \"标准原文\", \"met\": true | false, \"note_zh\": \"依据\"}]},\n  \"scores\": {\"task\": 0-100, \"grammar\": 0-100, \"naturalness\": 0-100, \"tone\": 0-100},\n  \"score_evidence\": {\"task\": \"引用学习者原句或完成标准作为打分依据\",\n                     \"grammar\": \"引用具体错误或说明没有发现错误\",\n                     \"naturalness\": \"引用不自然表达或说明为何自然\",\n                     \"tone\": \"引用语气/场合判断依据\"},\n  \"score_confidence\": 1-5,\n  \"overall_zh\": \"2-3 句总体点评，最后一句给出最优先改进的一件事\",\n  \"corrections\": [\n    {\"turn\": 1, \"original\": \"exact words the learner wrote (the clause with the error)\",\n     \"corrected\": \"minimal correction\", \"type\": \"ERROR_TYPE\",\n     \"explanation_zh\": \"为什么错、规则是什么，一两句\",\n     \"practice\": {\"prompt_zh\": \"一个新的中文句子，要求用同一结构翻成英文\",\n                 \"answer\": \"reference English answer\",\n                 \"answers\": [\"another natural answer\", \"a third natural answer\"],\n                 \"situation_zh\": \"一个更具体的新情境，要求学习者用同一结构说出来\"}}\n  ],\n  \"upgrades\": [{\"turn\": 1, \"original\": \"learner's correct but unnatural line\", \"better\": \"how a native would say it\", \"why_zh\": \"差别在哪\"}],\n  \"tone\": [{\"turn\": 1, \"note_zh\": \"语气/场合问题\", \"alternative\": \"better line\"}],\n  \"expressions\": [{\"en\": \"expression worth learning for this situation\", \"zh\": \"中文\", \"usage_zh\": \"什么时候用\", \"example\": \"example sentence\"}],\n  \"listening\": [{\"quote\": \"one sentence copied exactly from the other person's lines\",\n                 \"question_zh\": \"关于这句话意思的中文理解题\", \"options_zh\": [\"选项 A\", \"选项 B\", \"选项 C\"],\n                 \"answer\": 0, \"explain_zh\": \"为什么是这个答案，点出关键词\"}],\n  \"next_focus_zh\": \"下一次练习最该注意的一点\",\n  \"recap_en\": \"2-3 sentences, story-style, of what happened and what was agreed, calling the learner 'you' (used as memory for later episodes)\",\n  \"progress\": {\n    \"summary_zh\": \"一两句：和上一次相比进步在哪、还差在哪\",\n    \"fixed\": [{\"before\": \"the learner's line from last time\", \"after\": \"the matching better line this time\", \"note_zh\": \"改好了什么\"}],\n    \"still\": [{\"issue_zh\": \"上次的问题这次仍然出现\", \"example\": \"the line this time where it happened\"}]\n  }\n}"
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "clean_debrief",
+  "args": [
+   {
+    "task": {
+     "achieved": "yes",
+     "summary_zh": "基本完成",
+     "criteria": [
+      {
+       "text_zh": "说出风险",
+       "met": true,
+       "note_zh": "ok"
+      },
+      {
+       "text_zh": "提出方案",
+       "met": false
+      },
+      "junk"
+     ]
+    },
+    "scores": {
+     "task": "88.5",
+     "grammar": 95,
+     "naturalness": 77.5,
+     "tone": null
+    },
+    "score_evidence": {
+     "task": "Could we ship it next Wednesday?",
+     "grammar": ""
+    },
+    "score_confidence": "4",
+    "overall_zh": "  好 ",
+    "next_focus_zh": "x",
+    "recap_en": "You asked for Wednesday.",
+    "corrections": [
+     {
+      "turn": 1,
+      "original": "I am agree",
+      "corrected": "I agree",
+      "type": "verb_form",
+      "explanation_zh": "…",
+      "practice": {
+       "prompt_zh": "我同意",
+       "answers": [
+        "I agree.",
+        "i agree.",
+        "Agreed.",
+        "",
+        "x",
+        "y"
+       ],
+       "situation_zh": "s"
+      }
+     },
+     {
+      "turn": true,
+      "original": "",
+      "corrected": "x"
+     },
+     {
+      "turn": -2,
+      "original": "testing is not finish",
+      "corrected": "testing is not finished",
+      "type": "nope"
+     }
+    ],
+    "upgrades": [
+     {
+      "turn": 2,
+      "original": "Could we ship it next Wednesday?",
+      "better": "Any chance we could push to Wednesday?",
+      "why_zh": "更自然"
+     }
+    ],
+    "tone": [
+     {
+      "turn": 1,
+      "note_zh": "太直接",
+      "alternative": "I see your point, but…"
+     },
+     {
+      "note_zh": ""
+     }
+    ],
+    "expressions": [
+     {
+      "en": "push back",
+      "zh": "推迟"
+     },
+     {
+      "en": ""
+     }
+    ],
+    "listening": [
+     {
+      "quote": "It's not really up to me",
+      "question_zh": "意思？",
+      "options_zh": [
+       "A",
+       "B",
+       "C"
+      ],
+      "answer": 1,
+      "explain_zh": "e"
+     },
+     {
+      "quote": "never said",
+      "question_zh": "q",
+      "options_zh": [
+       "A",
+       "B"
+      ],
+      "answer": 0
+     },
+     {
+      "quote": "Morning",
+      "question_zh": "q",
+      "options_zh": [
+       "A",
+       "B"
+      ],
+      "answer": 2
+     }
+    ],
+    "progress": {
+     "summary_zh": "p",
+     "fixed": [
+      {
+       "before": "a",
+       "after": "b"
+      },
+      {
+       "before": "a"
+      }
+     ],
+     "still": [
+      {
+       "issue_zh": "i"
+      }
+     ]
+    }
+   },
+   [
+    {
+     "role": "partner",
+     "content": "Morning! So, can we ship on Friday?"
+    },
+    {
+     "role": "user",
+     "content": "I am agree with the plan but testing is not finish.",
+     "feedback": {
+      "ok": false,
+      "corrected": "I agree with the plan, but testing is not finished.",
+      "note_zh": "agree 是动词"
+     }
+    },
+    {
+     "role": "partner",
+     "content": "Hmm. It's not really up to me, to be honest."
+    },
+    {
+     "role": "user",
+     "content": "Could we ship it next Wednesday?",
+     "feedback": {
+      "ok": true,
+      "corrected": "",
+      "note_zh": ""
+     }
+    }
+   ]
+  ],
+  "ok": {
+   "task": {
+    "achieved": "yes",
+    "summary_zh": "基本完成",
+    "criteria": [
+     {
+      "text_zh": "说出风险",
+      "met": true,
+      "note_zh": "ok"
+     },
+     {
+      "text_zh": "提出方案",
+      "met": false,
+      "note_zh": ""
+     }
+    ]
+   },
+   "scores": {
+    "task": 69,
+    "grammar": 55,
+    "naturalness": 75,
+    "tone": 0
+   },
+   "score_evidence": {
+    "task": "Could we ship it next Wednesday?",
+    "grammar": "",
+    "naturalness": "",
+    "tone": ""
+   },
+   "score_confidence": "4",
+   "overall_zh": "好",
+   "corrections": [
+    {
+     "turn": 1,
+     "original": "I am agree",
+     "corrected": "I agree",
+     "type": "verb_form",
+     "explanation_zh": "…",
+     "practice": {
+      "prompt_zh": "我同意",
+      "answer": "I agree.",
+      "answers": [
+       "I agree.",
+       "Agreed."
+      ],
+      "situation_zh": "s"
+     }
+    },
+    {
+     "turn": 0,
+     "original": "testing is not finish",
+     "corrected": "testing is not finished",
+     "type": "other",
+     "explanation_zh": "",
+     "practice": {
+      "prompt_zh": "",
+      "answer": "",
+      "answers": [],
+      "situation_zh": ""
+     }
+    }
+   ],
+   "upgrades": [
+    {
+     "turn": 2,
+     "original": "Could we ship it next Wednesday?",
+     "better": "Any chance we could push to Wednesday?",
+     "why_zh": "更自然"
+    }
+   ],
+   "tone": [
+    {
+     "turn": 1,
+     "note_zh": "太直接",
+     "alternative": "I see your point, but…"
+    }
+   ],
+   "expressions": [
+    {
+     "en": "push back",
+     "zh": "推迟",
+     "usage_zh": "",
+     "example": ""
+    }
+   ],
+   "next_focus_zh": "x",
+   "recap_en": "You asked for Wednesday.",
+   "listening": [
+    {
+     "quote": "It's not really up to me",
+     "question_zh": "意思？",
+     "options_zh": [
+      "A",
+      "B",
+      "C"
+     ],
+     "answer": 1,
+     "explain_zh": "e"
+    }
+   ],
+   "progress": {
+    "summary_zh": "p",
+    "fixed": [
+     {
+      "before": "a",
+      "after": "b",
+      "note_zh": ""
+     }
+    ],
+    "still": [
+     {
+      "issue_zh": "i",
+      "example": ""
+     }
+    ]
+   },
+   "score_meta": {
+    "rubric_version": "2026-12-02.1",
+    "anchors": {
+     "0-29": "无法完成任务；几乎没有可理解的有效表达。",
+     "30-49": "只能片段式表达；关键信息缺失或被严重语法问题阻断。",
+     "50-64": "基本能沟通，但需要对方大量配合；错误明显且反复出现。",
+     "65-79": "任务基本有效；表达可理解，但仍有明显错误或不自然之处。",
+     "80-89": "沟通清楚自然；只有少量不影响理解的问题。",
+     "90-100": "稳定、自然、得体；能处理细节和隐含语气，接近目标场景的母语表现。"
+    },
+    "signals": {
+     "learner_turns": 2,
+     "learner_words": 17,
+     "corrections": 2,
+     "correction_rate": 1.0,
+     "upgrades": 1,
+     "tone_issues": 1,
+     "criteria_met": 1,
+     "criteria_total": 2,
+     "criteria_ratio": 0.5
+    },
+    "evidence": {
+     "task": "Could we ship it next Wednesday?",
+     "grammar": "",
+     "naturalness": "",
+     "tone": ""
+    },
+    "confidence": 4,
+    "adjustments": [
+     {
+      "score": "task",
+      "from": 88,
+      "to": 69,
+      "reason_zh": "目标声称达成，但完成标准不足三分之二"
+     },
+     {
+      "score": "grammar",
+      "from": 95,
+      "to": 55,
+      "reason_zh": "每轮纠错密度 2/2，语法分上限 55"
+     },
+     {
+      "score": "naturalness",
+      "from": 78,
+      "to": 75,
+      "reason_zh": "地道度问题 1/2，地道分上限 75"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "clean_debrief",
+  "args": [
+   {},
+   []
+  ],
+  "ok": {
+   "task": {
+    "achieved": "no",
+    "summary_zh": "",
+    "criteria": []
+   },
+   "scores": {
+    "task": 0,
+    "grammar": 0,
+    "naturalness": 0,
+    "tone": 0
+   },
+   "score_evidence": {
+    "task": "",
+    "grammar": "",
+    "naturalness": "",
+    "tone": ""
+   },
+   "score_confidence": null,
+   "overall_zh": "",
+   "corrections": [],
+   "upgrades": [],
+   "tone": [],
+   "expressions": [],
+   "next_focus_zh": "",
+   "recap_en": "",
+   "listening": [],
+   "score_meta": {
+    "rubric_version": "2026-12-02.1",
+    "anchors": {
+     "0-29": "无法完成任务；几乎没有可理解的有效表达。",
+     "30-49": "只能片段式表达；关键信息缺失或被严重语法问题阻断。",
+     "50-64": "基本能沟通，但需要对方大量配合；错误明显且反复出现。",
+     "65-79": "任务基本有效；表达可理解，但仍有明显错误或不自然之处。",
+     "80-89": "沟通清楚自然；只有少量不影响理解的问题。",
+     "90-100": "稳定、自然、得体；能处理细节和隐含语气，接近目标场景的母语表现。"
+    },
+    "signals": {
+     "learner_turns": 0,
+     "learner_words": 0,
+     "corrections": 0,
+     "correction_rate": 0,
+     "upgrades": 0,
+     "tone_issues": 0,
+     "criteria_met": 0,
+     "criteria_total": 0,
+     "criteria_ratio": null
+    },
+    "evidence": {
+     "task": "",
+     "grammar": "",
+     "naturalness": "",
+     "tone": ""
+    },
+    "confidence": 2,
+    "adjustments": []
+   }
+  }
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "clean_debrief",
+  "args": [
+   {
+    "task": {
+     "achieved": "no"
+    },
+    "scores": {
+     "task": "88.5",
+     "grammar": 95,
+     "naturalness": 77.5,
+     "tone": null
+    },
+    "score_evidence": {
+     "task": "Could we ship it next Wednesday?",
+     "grammar": ""
+    },
+    "score_confidence": "4",
+    "overall_zh": "  好 ",
+    "next_focus_zh": "x",
+    "recap_en": "You asked for Wednesday.",
+    "corrections": [
+     {
+      "turn": 1,
+      "original": "I am agree",
+      "corrected": "I agree",
+      "type": "verb_form",
+      "explanation_zh": "…",
+      "practice": {
+       "prompt_zh": "我同意",
+       "answers": [
+        "I agree.",
+        "i agree.",
+        "Agreed.",
+        "",
+        "x",
+        "y"
+       ],
+       "situation_zh": "s"
+      }
+     },
+     {
+      "turn": true,
+      "original": "",
+      "corrected": "x"
+     },
+     {
+      "turn": -2,
+      "original": "testing is not finish",
+      "corrected": "testing is not finished",
+      "type": "nope"
+     }
+    ],
+    "upgrades": [
+     {
+      "turn": 2,
+      "original": "Could we ship it next Wednesday?",
+      "better": "Any chance we could push to Wednesday?",
+      "why_zh": "更自然"
+     }
+    ],
+    "tone": [
+     {
+      "turn": 1,
+      "note_zh": "太直接",
+      "alternative": "I see your point, but…"
+     },
+     {
+      "note_zh": ""
+     }
+    ],
+    "expressions": [
+     {
+      "en": "push back",
+      "zh": "推迟"
+     },
+     {
+      "en": ""
+     }
+    ],
+    "listening": [
+     {
+      "quote": "It's not really up to me",
+      "question_zh": "意思？",
+      "options_zh": [
+       "A",
+       "B",
+       "C"
+      ],
+      "answer": 1,
+      "explain_zh": "e"
+     },
+     {
+      "quote": "never said",
+      "question_zh": "q",
+      "options_zh": [
+       "A",
+       "B"
+      ],
+      "answer": 0
+     },
+     {
+      "quote": "Morning",
+      "question_zh": "q",
+      "options_zh": [
+       "A",
+       "B"
+      ],
+      "answer": 2
+     }
+    ],
+    "progress": {
+     "summary_zh": "p",
+     "fixed": [
+      {
+       "before": "a",
+       "after": "b"
+      },
+      {
+       "before": "a"
+      }
+     ],
+     "still": [
+      {
+       "issue_zh": "i"
+      }
+     ]
+    }
+   },
+   [
+    {
+     "role": "partner",
+     "content": "Morning! So, can we ship on Friday?"
+    },
+    {
+     "role": "user",
+     "content": "I am agree with the plan but testing is not finish.",
+     "feedback": {
+      "ok": false,
+      "corrected": "I agree with the plan, but testing is not finished.",
+      "note_zh": "agree 是动词"
+     }
+    },
+    {
+     "role": "partner",
+     "content": "Hmm. It's not really up to me, to be honest."
+    },
+    {
+     "role": "user",
+     "content": "Could we ship it next Wednesday?",
+     "feedback": {
+      "ok": true,
+      "corrected": "",
+      "note_zh": ""
+     }
+    }
+   ]
+  ],
+  "ok": {
+   "task": {
+    "achieved": "no",
+    "summary_zh": "",
+    "criteria": []
+   },
+   "scores": {
+    "task": 49,
+    "grammar": 55,
+    "naturalness": 75,
+    "tone": 0
+   },
+   "score_evidence": {
+    "task": "Could we ship it next Wednesday?",
+    "grammar": "",
+    "naturalness": "",
+    "tone": ""
+   },
+   "score_confidence": "4",
+   "overall_zh": "好",
+   "corrections": [
+    {
+     "turn": 1,
+     "original": "I am agree",
+     "corrected": "I agree",
+     "type": "verb_form",
+     "explanation_zh": "…",
+     "practice": {
+      "prompt_zh": "我同意",
+      "answer": "I agree.",
+      "answers": [
+       "I agree.",
+       "Agreed."
+      ],
+      "situation_zh": "s"
+     }
+    },
+    {
+     "turn": 0,
+     "original": "testing is not finish",
+     "corrected": "testing is not finished",
+     "type": "other",
+     "explanation_zh": "",
+     "practice": {
+      "prompt_zh": "",
+      "answer": "",
+      "answers": [],
+      "situation_zh": ""
+     }
+    }
+   ],
+   "upgrades": [
+    {
+     "turn": 2,
+     "original": "Could we ship it next Wednesday?",
+     "better": "Any chance we could push to Wednesday?",
+     "why_zh": "更自然"
+    }
+   ],
+   "tone": [
+    {
+     "turn": 1,
+     "note_zh": "太直接",
+     "alternative": "I see your point, but…"
+    }
+   ],
+   "expressions": [
+    {
+     "en": "push back",
+     "zh": "推迟",
+     "usage_zh": "",
+     "example": ""
+    }
+   ],
+   "next_focus_zh": "x",
+   "recap_en": "You asked for Wednesday.",
+   "listening": [
+    {
+     "quote": "It's not really up to me",
+     "question_zh": "意思？",
+     "options_zh": [
+      "A",
+      "B",
+      "C"
+     ],
+     "answer": 1,
+     "explain_zh": "e"
+    }
+   ],
+   "progress": {
+    "summary_zh": "p",
+    "fixed": [
+     {
+      "before": "a",
+      "after": "b",
+      "note_zh": ""
+     }
+    ],
+    "still": [
+     {
+      "issue_zh": "i",
+      "example": ""
+     }
+    ]
+   },
+   "score_meta": {
+    "rubric_version": "2026-12-02.1",
+    "anchors": {
+     "0-29": "无法完成任务；几乎没有可理解的有效表达。",
+     "30-49": "只能片段式表达；关键信息缺失或被严重语法问题阻断。",
+     "50-64": "基本能沟通，但需要对方大量配合；错误明显且反复出现。",
+     "65-79": "任务基本有效；表达可理解，但仍有明显错误或不自然之处。",
+     "80-89": "沟通清楚自然；只有少量不影响理解的问题。",
+     "90-100": "稳定、自然、得体；能处理细节和隐含语气，接近目标场景的母语表现。"
+    },
+    "signals": {
+     "learner_turns": 2,
+     "learner_words": 17,
+     "corrections": 2,
+     "correction_rate": 1.0,
+     "upgrades": 1,
+     "tone_issues": 1,
+     "criteria_met": 0,
+     "criteria_total": 0,
+     "criteria_ratio": null
+    },
+    "evidence": {
+     "task": "Could we ship it next Wednesday?",
+     "grammar": "",
+     "naturalness": "",
+     "tone": ""
+    },
+    "confidence": 4,
+    "adjustments": [
+     {
+      "score": "task",
+      "from": 88,
+      "to": 49,
+      "reason_zh": "目标未达成，任务分不超过 49"
+     },
+     {
+      "score": "grammar",
+      "from": 95,
+      "to": 55,
+      "reason_zh": "每轮纠错密度 2/2，语法分上限 55"
+     },
+     {
+      "score": "naturalness",
+      "from": 78,
+      "to": 75,
+      "reason_zh": "地道度问题 1/2，地道分上限 75"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "clean_debrief",
+  "args": [
+   {
+    "task": {
+     "achieved": "yes",
+     "summary_zh": "基本完成",
+     "criteria": [
+      {
+       "text_zh": "说出风险",
+       "met": true,
+       "note_zh": "ok"
+      },
+      {
+       "text_zh": "提出方案",
+       "met": false
+      },
+      "junk"
+     ]
+    },
+    "scores": {
+     "task": "88.5",
+     "grammar": 95,
+     "naturalness": 77.5,
+     "tone": null
+    },
+    "score_evidence": {
+     "task": "Could we ship it next Wednesday?",
+     "grammar": ""
+    },
+    "score_confidence": "4",
+    "overall_zh": "  好 ",
+    "next_focus_zh": "x",
+    "recap_en": "You asked for Wednesday.",
+    "corrections": [
+     {
+      "turn": 1,
+      "original": "I am agree",
+      "corrected": "I agree",
+      "type": "verb_form",
+      "explanation_zh": "…",
+      "practice": {
+       "prompt_zh": "我同意",
+       "answers": [
+        "I agree.",
+        "i agree.",
+        "Agreed.",
+        "",
+        "x",
+        "y"
+       ],
+       "situation_zh": "s"
+      }
+     },
+     {
+      "turn": true,
+      "original": "",
+      "corrected": "x"
+     },
+     {
+      "turn": -2,
+      "original": "testing is not finish",
+      "corrected": "testing is not finished",
+      "type": "nope"
+     }
+    ],
+    "upgrades": [
+     {
+      "turn": 2,
+      "original": "Could we ship it next Wednesday?",
+      "better": "Any chance we could push to Wednesday?",
+      "why_zh": "更自然"
+     }
+    ],
+    "tone": [
+     {
+      "turn": 1,
+      "note_zh": "太直接",
+      "alternative": "I see your point, but…"
+     },
+     {
+      "note_zh": ""
+     }
+    ],
+    "expressions": [
+     {
+      "en": "push back",
+      "zh": "推迟"
+     },
+     {
+      "en": ""
+     }
+    ],
+    "listening": [
+     {
+      "quote": "It's not really up to me",
+      "question_zh": "意思？",
+      "options_zh": [
+       "A",
+       "B",
+       "C"
+      ],
+      "answer": 1,
+      "explain_zh": "e"
+     },
+     {
+      "quote": "never said",
+      "question_zh": "q",
+      "options_zh": [
+       "A",
+       "B"
+      ],
+      "answer": 0
+     },
+     {
+      "quote": "Morning",
+      "question_zh": "q",
+      "options_zh": [
+       "A",
+       "B"
+      ],
+      "answer": 2
+     }
+    ],
+    "progress": {
+     "summary_zh": "p",
+     "fixed": [
+      {
+       "before": "a",
+       "after": "b"
+      },
+      {
+       "before": "a"
+      }
+     ],
+     "still": [
+      {
+       "issue_zh": "i"
+      }
+     ]
+    }
+   },
+   null
+  ],
+  "ok": {
+   "task": {
+    "achieved": "yes",
+    "summary_zh": "基本完成",
+    "criteria": [
+     {
+      "text_zh": "说出风险",
+      "met": true,
+      "note_zh": "ok"
+     },
+     {
+      "text_zh": "提出方案",
+      "met": false,
+      "note_zh": ""
+     }
+    ]
+   },
+   "scores": {
+    "task": 88,
+    "grammar": 95,
+    "naturalness": 78,
+    "tone": 0
+   },
+   "score_evidence": {
+    "task": "Could we ship it next Wednesday?",
+    "grammar": "",
+    "naturalness": "",
+    "tone": ""
+   },
+   "score_confidence": "4",
+   "overall_zh": "好",
+   "corrections": [
+    {
+     "turn": 1,
+     "original": "I am agree",
+     "corrected": "I agree",
+     "type": "verb_form",
+     "explanation_zh": "…",
+     "practice": {
+      "prompt_zh": "我同意",
+      "answer": "I agree.",
+      "answers": [
+       "I agree.",
+       "Agreed."
+      ],
+      "situation_zh": "s"
+     }
+    },
+    {
+     "turn": 0,
+     "original": "testing is not finish",
+     "corrected": "testing is not finished",
+     "type": "other",
+     "explanation_zh": "",
+     "practice": {
+      "prompt_zh": "",
+      "answer": "",
+      "answers": [],
+      "situation_zh": ""
+     }
+    }
+   ],
+   "upgrades": [
+    {
+     "turn": 2,
+     "original": "Could we ship it next Wednesday?",
+     "better": "Any chance we could push to Wednesday?",
+     "why_zh": "更自然"
+    }
+   ],
+   "tone": [
+    {
+     "turn": 1,
+     "note_zh": "太直接",
+     "alternative": "I see your point, but…"
+    }
+   ],
+   "expressions": [
+    {
+     "en": "push back",
+     "zh": "推迟",
+     "usage_zh": "",
+     "example": ""
+    }
+   ],
+   "next_focus_zh": "x",
+   "recap_en": "You asked for Wednesday.",
+   "listening": [
+    {
+     "quote": "It's not really up to me",
+     "question_zh": "意思？",
+     "options_zh": [
+      "A",
+      "B",
+      "C"
+     ],
+     "answer": 1,
+     "explain_zh": "e"
+    },
+    {
+     "quote": "never said",
+     "question_zh": "q",
+     "options_zh": [
+      "A",
+      "B"
+     ],
+     "answer": 0,
+     "explain_zh": ""
+    }
+   ],
+   "progress": {
+    "summary_zh": "p",
+    "fixed": [
+     {
+      "before": "a",
+      "after": "b",
+      "note_zh": ""
+     }
+    ],
+    "still": [
+     {
+      "issue_zh": "i",
+      "example": ""
+     }
+    ]
+   }
+  }
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "clean_scenario",
+  "args": [
+   {
+    "title": " T ",
+    "goal_zh": "g",
+    "opening_line": "Hi",
+    "difficulty": 3,
+    "minutes": 25,
+    "partner": {
+     "gender": "x"
+    },
+    "key_phrases": [
+     {
+      "en": "a",
+      "zh": "b"
+     },
+     {
+      "zh": "c"
+     }
+    ],
+    "success_criteria_zh": [
+     "a",
+     "",
+     "b",
+     "c",
+     "d",
+     "e"
+    ],
+    "category": "life"
+   }
+  ],
+  "ok": {
+   "category": "life",
+   "title": "T",
+   "title_zh": "",
+   "setting_zh": "",
+   "your_role_zh": "",
+   "partner": {
+    "name": "Alex",
+    "role": "",
+    "gender": "",
+    "persona_zh": "",
+    "voice": ""
+   },
+   "goal_zh": "g",
+   "success_criteria_zh": [
+    "a",
+    "b",
+    "c"
+   ],
+   "twist_zh": "",
+   "functions": [],
+   "functions_zh": [],
+   "grammar_focus_zh": "",
+   "key_phrases": [
+    {
+     "en": "a",
+     "zh": "b"
+    }
+   ],
+   "difficulty": 3,
+   "minutes": 8,
+   "opening_line": "Hi"
+  }
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "clean_scenario",
+  "args": [
+   {
+    "title": "x"
+   }
+  ],
+  "ok": null
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "review_check_messages",
+  "args": [
+   {
+    "kind": "mistake",
+    "data": {
+     "original": "I am agree",
+     "type": "verb_form",
+     "corrected": "I agree",
+     "explanation_zh": "agree 是动词",
+     "practice": {
+      "prompt_zh": "我同意",
+      "answer": "I agree."
+     }
+    }
+   },
+   "fix",
+   "I agree"
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You check one short answer from a Chinese learner of English. Reply with JSON only."
+   },
+   {
+    "role": "user",
+    "content": "The learner previously said: \"I am agree\" (error type: 动词形式). They must now say it correctly. Reference: \"I agree\".\nLearner's answer: \"I agree\"\n\nAccept any grammatical, natural answer that conveys the meaning and uses the target rule or expression; it need not match the reference.\nReturn {\"verdict\": \"correct\" | \"close\" | \"wrong\", \"feedback_zh\": \"一两句中文反馈\", \"better\": \"a model answer\"}"
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "review_check_messages",
+  "args": [
+   {
+    "kind": "mistake",
+    "data": {
+     "original": "I am agree",
+     "type": "verb_form",
+     "corrected": "I agree",
+     "explanation_zh": "agree 是动词",
+     "practice": {
+      "prompt_zh": "我同意",
+      "answer": "I agree."
+     }
+    }
+   },
+   "translate",
+   "I agree"
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You check one short answer from a Chinese learner of English. Reply with JSON only."
+   },
+   {
+    "role": "user",
+    "content": "The learner must translate into English, using the rule they got wrong before (agree 是动词): \"我同意\". Reference: \"I agree.\".\nLearner's answer: \"I agree\"\n\nAccept any grammatical, natural answer that conveys the meaning and uses the target rule or expression; it need not match the reference.\nReturn {\"verdict\": \"correct\" | \"close\" | \"wrong\", \"feedback_zh\": \"一两句中文反馈\", \"better\": \"a model answer\"}"
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "review_check_messages",
+  "args": [
+   {
+    "kind": "expression",
+    "data": {
+     "en": "push back",
+     "zh": "推迟"
+    }
+   },
+   "x",
+   "a"
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You check one short answer from a Chinese learner of English. Reply with JSON only."
+   },
+   {
+    "role": "user",
+    "content": "The learner must say something meaning \"推迟\" (). Target expression: \"push back\". Example: \"\".\nLearner's answer: \"a\"\n\nAccept any grammatical, natural answer that conveys the meaning and uses the target rule or expression; it need not match the reference.\nReturn {\"verdict\": \"correct\" | \"close\" | \"wrong\", \"feedback_zh\": \"一两句中文反馈\", \"better\": \"a model answer\"}"
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "translate_messages",
+  "args": [
+   {
+    "title": "Pushing back on a rushed deadline",
+    "title_zh": "推迟仓促的截止日期",
+    "setting_zh": "周一早会后，经理要求周五上线。",
+    "your_role_zh": "后端工程师",
+    "goal_zh": "争取到下周三上线",
+    "success_criteria_zh": [
+     "说出风险",
+     "提出替代方案"
+    ],
+    "twist_zh": "经理说客户已经知道日期了",
+    "difficulty": 2,
+    "partner": {
+     "name": "Dana",
+     "role": "engineering manager",
+     "gender": "female",
+     "persona_zh": "直接、忙碌",
+     "voice": "Brisk, mid-40s."
+    },
+    "memory": [
+     "You agreed to a demo last week."
+    ]
+   },
+   "",
+   "Hello"
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You translate one spoken English line into natural Simplified Chinese for a learner. Reply with JSON only."
+   },
+   {
+    "role": "user",
+    "content": "Situation: 周一早会后，经理要求周五上线。\nPrevious line: -\nLine to translate: Hello\nReturn {\"zh\": \"自然的中文翻译\", \"note_zh\": \"如果有俚语、习语或言外之意，用一句话解释；没有则为空字符串\"}"
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "lookup_messages",
+  "args": [
+   "walk through",
+   "Walk me through it."
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You are a concise English dictionary for Chinese learners. Explain the word or phrase as used in the given sentence. Reply with JSON only."
+   },
+   {
+    "role": "user",
+    "content": "Word or phrase: walk through\nSentence: Walk me through it.\nReturn {\"headword\": \"the dictionary form\", \"ipa\": \"/US IPA/\", \"pos\": \"part of speech\",\n\"meaning_zh\": \"在这句话里的意思\", \"usage_zh\": \"一句：常见用法或搭配\", \"example\": \"one short natural example sentence\",\n\"example_zh\": \"例句翻译\"}"
+   }
+  ]
+ },
+ {
+  "module": "parley.content.prompts",
+  "function": "theme_messages",
+  "args": [
+   "森林"
+  ],
+  "ok": [
+   {
+    "role": "system",
+    "content": "You design accessible UI color themes for a calm English-learning app. Reply with one JSON object only. Use only 6-digit hex colors. Keep body text readable on both paper and card backgrounds."
+   },
+   {
+    "role": "user",
+    "content": "Design a theme from this request (it may be Chinese):\n\"\"\"森林\"\"\"\n\nReturn:\n{\"name_zh\": \"短主题名\", \"description_zh\": \"一句设计说明\",\n  \"colors\": {\"paper\": \"#RRGGBB\", \"sheet\": \"#RRGGBB\", \"ink\": \"#RRGGBB\", \"muted\": \"#RRGGBB\",\n              \"accent\": \"#RRGGBB\", \"rule\": \"#RRGGBB\", \"gold\": \"#RRGGBB\", \"wrong\": \"#RRGGBB\", \"right\": \"#RRGGBB\"}}\npaper is the page background, sheet is cards, ink is primary text, muted is secondary text, accent is the main highlight."
+   }
+  ]
+ }
+]

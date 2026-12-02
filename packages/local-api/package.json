@@ -1,0 +1,18 @@
+{
+  "name": "@parley/local-api",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Parley's back end in JavaScript, running inside the mobile app (no server). Mirrors apps/api.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./node": "./src/db/node-driver.js"
+  },
+  "scripts": {
+    "test": "node --no-warnings --test --test-timeout=20000 test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}
