@@ -24,8 +24,8 @@ def current_user():
 def set_user(user):
     token = _current_user.set(user)
     if user:
-        from parley.db.connection import init_db
-        init_db()
+        # The database itself is created lazily by db.connection.connect().
+        user_dir(user).mkdir(mode=0o700, parents=True, exist_ok=True)
     return token
 
 

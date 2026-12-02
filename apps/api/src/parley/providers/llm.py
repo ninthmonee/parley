@@ -18,6 +18,8 @@ import urllib.request
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from parley.core.errors import UpstreamError
+
 try:
     import certifi
 except ImportError:
@@ -37,7 +39,7 @@ PRESETS = {
 }
 
 
-class LLMError(Exception):
+class LLMError(UpstreamError):
     pass
 
 

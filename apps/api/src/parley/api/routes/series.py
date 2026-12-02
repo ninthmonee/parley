@@ -5,9 +5,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends
 
 from parley.core.settings import load_config
-from parley.db.connection import connect
 from parley.schemas.today import SeriesCreate
-from parley.services import catalog, series
+from parley.services import series, usecases
 
 from ..deps import require_user
 from ..usage import capture_usage
@@ -17,14 +16,12 @@ router = APIRouter(tags=['series'])
 
 @router.get('/api/series')
 def series_list(user: dict = Depends(require_user)):
-    with connect() as db:
-        return catalog.series_index(db)
+    return usecases.series_index()
 
 
 @router.get('/api/series/{series_id}')
 def series_detail(series_id: int, user: dict = Depends(require_user)):
-    with connect() as db:
-        return series.series_row(db, series_id)
+    return usecases.series_detail(series_id)
 
 
 @router.post('/api/series')
@@ -42,8 +39,7 @@ def next_episode(series_id: int, user: dict = Depends(require_user)):
 
 @router.get('/api/challenges')
 def challenges(user: dict = Depends(require_user)):
-    with connect() as db:
-        return catalog.challenges_page(db)
+    return usecases.challenges()
 
 
 @router.post('/api/challenges/{key}/start')

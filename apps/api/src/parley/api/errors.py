@@ -5,8 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from parley.core.errors import ApiError
-from parley.providers import llm
+from parley.core.errors import ApiError, UpstreamError
 
 from .deps import AuthRequired
 
@@ -19,7 +18,7 @@ def _auth_required(request: Request, exc: AuthRequired) -> JSONResponse:
     return JSONResponse(status_code=401, content={'error': '请先登录', 'auth': True})
 
 
-def _llm_error(request: Request, exc: llm.LLMError) -> JSONResponse:
+def _upstream_error(request: Request, exc: UpstreamError) -> JSONResponse:
     return JSONResponse(status_code=502, content={'error': str(exc)})
 
 
@@ -49,6 +48,6 @@ def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
 def install_error_handlers(app) -> None:
     app.add_exception_handler(ApiError, _api_error)
     app.add_exception_handler(AuthRequired, _auth_required)
-    app.add_exception_handler(llm.LLMError, _llm_error)
+    app.add_exception_handler(UpstreamError, _upstream_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)

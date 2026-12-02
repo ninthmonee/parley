@@ -4,11 +4,12 @@ import os
 import re
 import sqlite3
 import threading
+from contextlib import contextmanager
 from datetime import timedelta
 
 from parley.core.settings import load_config
 from parley.db.connection import connect, init_db, now, today
-from parley.providers import pricing
+from parley.providers import llm, pricing
 
 USAGE_LOCK = threading.Lock()
 
@@ -80,6 +81,14 @@ def record_usage(event, conversation_id=None, job_id=None):
     except Exception as err:
         if os.environ.get('PARLEY_LOG'):
             print(f'[usage] {err}', flush=True)
+
+
+@contextmanager
+def capture_request_usage(path, job_id=None):
+    """Record every model call made while handling one request."""
+    conversation_id = request_conversation_id(path)
+    with llm.capture_usage(lambda event: record_usage(event, conversation_id, job_id)):
+        yield
 
 
 def request_conversation_id(path, data=None):

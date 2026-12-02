@@ -23,6 +23,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
+from parley.core.errors import UpstreamError
+
 from .llm import ssl_context
 
 PRESETS = {
@@ -63,7 +65,7 @@ susan taylor tina valerie vanessa zoe hailey kim nicole monica michelle angela''
 TAG = re.compile(r'\[(?:[a-z][a-z \-]{1,24})\]\s*', re.I)
 
 
-class TTSError(Exception):
+class TTSError(UpstreamError):
     pass
 
 

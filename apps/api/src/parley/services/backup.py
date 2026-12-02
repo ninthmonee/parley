@@ -13,6 +13,10 @@ MAX_BACKUP_BYTES = 100 * 1024 * 1024
 REQUIRED_TABLES = {'scenarios', 'conversations', 'messages', 'items', 'reviews'}
 
 
+def backup_filename():
+    return f'parley-{connection.today().isoformat()}.sqlite3'
+
+
 def create_backup():
     """Return a complete SQLite snapshot of the active user's database."""
     folder = db_path().parent
@@ -30,6 +34,24 @@ def create_backup():
         return snap.read_bytes()
     finally:
         snap.unlink(missing_ok=True)
+
+
+def _replace_database(incoming, target):
+    """Swap in a new database file without mixing in the old WAL.
+
+    The old database is checkpointed first so nothing is pending in its
+    write-ahead log; the log and shared-memory files are then removed so the
+    restored file is not read together with pages that belong to the old one.
+    """
+    if target.exists():
+        db = sqlite3.connect(target, timeout=10)
+        try:
+            db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        finally:
+            db.close()
+    os.replace(incoming, target)
+    for suffix in ('-wal', '-shm'):
+        Path(str(target) + suffix).unlink(missing_ok=True)
 
 
 def restore_backup(raw):
@@ -74,7 +96,7 @@ def restore_backup(raw):
         safety = safety_dir / f'before-restore-{stamp}.sqlite3'
         safety.write_bytes(create_backup())
 
-        os.replace(incoming, target)
+        _replace_database(incoming, target)
         connection.reset_ready()
         connection.init_db()
         return {

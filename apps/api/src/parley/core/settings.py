@@ -11,6 +11,10 @@ from parley.core.context import user_settings_path
 from parley.core.errors import ApiError
 from parley.providers import llm, tts
 
+# Environment variables that, when set, supply a key instead of the saved one,
+# so a key can live in a password manager or shell profile rather than on disk.
+ENV_KEYS = {'api_key': 'PARLEY_API_KEY', 'tts_api_key': 'PARLEY_TTS_API_KEY'}
+
 TTS_DEFAULT_VERSION = 2  # bump when the default voice engine changes
 CONFIG_LOCK = threading.RLock()
 
@@ -39,7 +43,20 @@ def key_scope(url):
 
 
 def load_config():
-    """Defaults, then the shared settings file, then (when signed in) this user's own settings."""
+    """Defaults, then the shared settings file, then (when signed in) this user's own settings.
+
+    Keys set in the environment (``ENV_KEYS``) win over saved ones; they are
+    used for calls but never written to disk.
+    """
+    cfg = _load_saved_config()
+    for secret, variable in ENV_KEYS.items():
+        env_key = os.environ.get(variable, '').strip()
+        if env_key:
+            cfg[secret] = env_key
+    return cfg
+
+
+def _load_saved_config():
     cfg = json.loads(json.dumps(config.DEFAULT_CONFIG))
     personal = user_settings_path()
     saved = read_json(config.CONFIG)
@@ -106,6 +123,7 @@ def public_config(cfg):
         key = cfg.get(name) or ''
         out[name + '_set'] = bool(key)
         out[name + '_hint'] = (key[:3] + '…' + key[-4:]) if len(key) > 10 else ('已填写' if key else '')
+        out[name + '_from_env'] = bool(os.environ.get(ENV_KEYS[name], '').strip())
     out['presets'] = llm.PRESETS
     out['tts_presets'] = tts.PRESETS
     out['tts_tags_active'] = tags_active(cfg)
@@ -207,7 +225,7 @@ def update_config(data):
             except ValueError:
                 raise ApiError('“额外请求参数”必须是 JSON 对象，例如 {"thinking": {"type": "disabled"}}')
         save_config(cfg)
-        return public_config(cfg)
+        return public_config(load_config())  # re-read so environment keys show
 
 
 def test_connection(cfg):

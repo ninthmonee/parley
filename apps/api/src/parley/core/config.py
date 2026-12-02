@@ -92,15 +92,19 @@ def configure_runtime(data_dir=None, db=None, static=None):
     if static is not None:
         STATIC = Path(static).expanduser()
 
-    # Local imports avoid a core -> db/web import cycle at module load.
-    try:
-        from parley.db import connection
-        connection.reset_ready()
-    except ImportError:
-        pass
-    try:
-        from parley.web import static as static_module
-        static_module.reset_cache()
-    except ImportError:
-        pass
+    for hook in list(_RECONFIGURE_HOOKS):
+        hook()
     return _snapshot()
+
+
+_RECONFIGURE_HOOKS = []
+
+
+def on_reconfigure(hook):
+    """Register a cache-clearing callback run by ``configure_runtime``.
+
+    Lower layers (db, web) register themselves so core never imports them.
+    """
+    if hook not in _RECONFIGURE_HOOKS:
+        _RECONFIGURE_HOOKS.append(hook)
+    return hook

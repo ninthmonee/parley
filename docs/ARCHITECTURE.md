@@ -1,6 +1,6 @@
 # Parley 后端架构
 
-更新于 2026-12-02。本文件描述 FastAPI 迁移后的企业级后端边界、请求生命周期和扩展规则。
+更新于 2026-12-02（含版本化迁移、WAL、全文搜索与分层检查）。本文件描述 FastAPI 迁移后的企业级后端边界、请求生命周期和扩展规则。
 
 ## 设计目标
 
@@ -38,10 +38,13 @@ api/routes  ->  schemas
 
 - `api/routes` 只处理 HTTP 参数、状态码、Cookie、SSE 和响应转换。
 - `schemas` 只描述请求体，不放业务逻辑。
-- `services` 是业务用例层，负责事务、权限后的数据访问和外部服务编排。
+- `services` 是业务用例层，负责事务、权限后的数据访问和外部服务编排。路由需要数据库时只调用 `services/usecases.py`，每个用例自己开一个事务；领域模块（`catalog`、`review`、`stats` 等）的函数接收已打开的 `db`，便于在同一事务里组合。
 - `providers` 封装 LLM、TTS、价格等外部能力，路由不得直接发 HTTP 请求。
-- `core` 提供配置、用户上下文、安全和设置；不得反向依赖 `api`。
+- `core` 提供配置、用户上下文、安全和设置；不得依赖 `api`、`services`、`db`。下层需要在重设数据目录时清缓存，就用 `config.on_reconfigure` 注册回调。
 - `db` 只负责连接、schema、迁移和事务，不包含产品流程。
+- `providers` 的异常继承 `core.errors.UpstreamError`，`api/errors.py` 统一转成 502，路由不需要认识具体服务商。
+
+这些规则由 `tests/test_architecture.py` 自动检查：违反依赖方向、或在 `api/` 里打开数据库连接，测试就会失败。
 - `web` 只负责静态资源与开发刷新，不参与 API 业务。
 
 ### 为什么保留 `src/parley` 这一层
@@ -53,11 +56,31 @@ api/routes  ->  schemas
 1. `LocalOnlyMiddleware` 拒绝非本机 Host/Origin，并限制超大请求体。
 2. FastAPI 匹配 `api/router.py` 中的路由。静态与 SPA fallback 始终最后挂载。
 3. `Depends(require_user)` 读取 `parley_session` Cookie，查询账户并调用 `set_user()`。
-4. `contextvars` 把当前账户传给同步服务；SQLite、设置和用量都按该账户路由到 `data/users/<id>/`。
+4. `contextvars` 把当前账户传给同步服务；SQLite、设置和用量都按该账户路由到 `data/users/<id>/`。账户数据库在第一次 `connect()` 时创建或升级（见下文“数据库迁移”）。
 5. 路由调用 `services`。模型与语音用量通过上下文中的 usage sink 自动归属到当前请求和相关对话。
 6. 依赖生成器的 `finally` 恢复上一个用户上下文，避免线程池复用时串账户。
 
 流式接口 `/api/conversations/{id}/say` 会复制当前上下文到独立事件生成器；即使响应迭代发生在其他线程，用户数据库和用量归属仍然正确。客户端断开或模型失败时，未完成的用户消息会回滚，不留下孤儿轮次。
+
+## 数据库迁移
+
+每个账户库的结构由 `db/migrations.py` 管理，`PRAGMA user_version` 记录已经执行到第几步：
+
+- 迁移按编号顺序执行，每一步在自己的事务里完成；失败会整体回滚，数据库停在上一个版本，不会半迁移。
+- 第 1 步 `baseline` 接管版本化之前的所有旧库：建缺失的表、补缺失的列，然后记为版本 1。
+- 第 2 步 `items_search` 为笔记本建立 FTS5 全文索引（见下文“笔记本搜索”）。
+- **已经发布的迁移不能修改**；要改结构就追加下一步，数据转换也写在迁移里，不要写在请求处理代码中。
+- 由更新版本 Parley 写过的库（版本号大于当前代码的 `LATEST`）不会被改动。
+
+所有数据库运行在 WAL 模式：读不再等待写（例如后台生成场景写库时页面照常读取），`synchronous=NORMAL` 在 WAL 下仍然崩溃安全。备份恢复替换文件前会先做 checkpoint，并删除旧的 `-wal`/`-shm` 文件，避免新旧数据混读。
+
+## 笔记本搜索
+
+`items_fts` 是 trigram 分词的 FTS5 表，由触发器随 `items` 的新增、修改、删除同步：
+
+- 只索引条目 JSON 里的文字内容和错误类型，不索引 JSON 键名，所以搜 `headword` 这类字段名不会命中全部条目；中文也按解码后的文字匹配。
+- 3 个字符及以上走全文索引；更短的查询（大部分两字中文词）在同一份索引文字上做 LIKE 匹配；`%`、`_` 会被转义，不再当通配符。
+- SQLite 不支持 FTS5 trigram 时迁移会跳过建表，搜索自动退回原来的 LIKE 扫描。
 
 ## 评分校准
 
@@ -85,7 +108,8 @@ api/routes  ->  schemas
 
 - `items.entry_type` 把收藏内容分成 `word` 和 `sentence`；查询、到期计数和前端筛选都以该字段为准。
 - 旧数据在迁移时按内容推断类型，之后新增条目自动写入明确类型。
-- `services/review.py` 的 `check` 只做确定性对比：先把缩写、英式拼写和常见口语写法归一化，再让单词走编辑距离、句子走 token 覆盖/漏词/多词/SequenceMatcher 阈值判分。
+- 复习代码在 `services/review/` 包里按职责拆分：`matching`（文本归一化与比对）、`cards`（题型与提示）、`fsrs`（排程）、`queue`（每日上限与到期队列）、`notebook`（收藏、补齐、去重）、`checking`（判分）；`from parley.services import review` 的用法不变。统计同理拆在 `services/stats/`（`overview`、`trends`、`transfer`、`practice_calendar`）。
+- `review.check` 只做确定性对比：先把缩写、英式拼写和常见口语写法归一化，再让单词走编辑距离、句子走 token 覆盖/漏词/多词/SequenceMatcher 阈值判分。
 - 错句按 `stage` 推进：`0` 改错（原错句 → 正确句），`1` 中译英（中文提示 → 新句子），`2+` 从遮词补全、情境输出和口头输出中随机选择；缺少中文提示时自动跳过第二阶段。每阶段都可以带一组 `practice.answers` 作为可接受表达。
 - 没有中文提示的句子使用遮词补全，遮住一个实词，避免直接暴露参考原文。
 - 评分使用 FSRS v5 的 `again / hard / good / easy` 四档，保存 stability、difficulty、reps、lapses 和 state；`again` 约 10 分钟后到期，其余间隔随历史表现增长。
@@ -148,10 +172,15 @@ data/
 ### 新增一个 API
 
 1. 在 `schemas/` 定义请求模型。
-2. 在 `services/` 实现业务函数，保持可被测试直接调用。
-3. 在 `api/routes/` 添加薄路由并声明 `Depends(require_user)`。
+2. 在 `services/` 实现业务函数，保持可被测试直接调用；需要数据库事务的入口加在 `services/usecases.py`。
+3. 在 `api/routes/` 添加薄路由并声明 `Depends(require_user)`；路由里不要 `connect()`，也不要导入 `db`、`providers`。
 4. 在 `api/router.py` 注册；静态路由必须保持最后。
 5. 在 `apps/api/tests/` 用 `TestClient` 覆盖成功、失败和账户隔离。
+6. 前端调用新接口后，`tests/test_web_contract.py` 会核对前端代码里每个 `/api/...` 地址（以及经 `api()` 发出的请求方法）都在 OpenAPI 里存在。
+
+### 修改数据库结构
+
+在 `db/migrations.py` 末尾追加 `mNNN_xxx(db)` 并加入 `MIGRATIONS`，不要改已有的步骤。用 `tests/test_architecture.py` 里的旧库用例验证老数据能升级。
 
 ### 新增模型或语音服务
 
@@ -176,8 +205,17 @@ data/
 
 后端 OpenAPI 文档在 `http://127.0.0.1:8780/api/docs`。生产模式由 FastAPI 直接托管 `apps/web/dist`，未知的 `/api/*` 始终返回 JSON 404，不会被 SPA fallback 吞掉。
 
+## 密钥与本机数据
+
+- 启动时把 `data/` 目录权限设为 700，配置文件写入后为 600，同一台电脑上的其他系统用户读不到练习记录、录音和密钥。
+- 设置了环境变量 `PARLEY_API_KEY` / `PARLEY_TTS_API_KEY` 时，模型和语音调用使用环境变量里的 key，并且**不会写入磁盘**；设置页显示 `*_from_env`。这样 key 可以放在密码管理器或 shell 配置里，而不是 `data/config.json`。
+- 同步路由跑在 AnyIO 线程池里，模型和语音调用可能占用一个线程几十秒，因此启动时把线程池上限从默认 40 调到 100。
+
 ## 已知取舍
 
 - SQLite 适合单机与低并发；多实例部署需要改为 PostgreSQL，并把会话和锁移出进程内。
 - 账户共享模型与语音 key，个人练习数据隔离；这符合本机多账户场景，但不适合公网 SaaS。
+- 服务层仍是同步代码 + 线程池，没有改成全异步；对单机足够，多人同时使用需要改为异步 HTTP 客户端。
+- 还没有接入 macOS 钥匙串；没设环境变量时 key 仍保存在权限为 600 的 `data/config.json`。
+- 前端没有浏览器级端到端测试，目前由生产构建和接口契约测试兜底。
 - 真正发音评估、同义词/可接受答案识别和生成任务断点续跑仍是后续能力，不在本次范围内。

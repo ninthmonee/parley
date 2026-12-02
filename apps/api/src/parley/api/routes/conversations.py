@@ -11,11 +11,10 @@ from starlette.concurrency import run_in_threadpool
 from parley.core.errors import ApiError
 from parley.core.context import set_user
 from parley.core.settings import load_config
-from parley.db.connection import connect
 from parley.schemas.conversations import (ConversationCreate, HintRequest,
                                           LookupRequest, RetryRequest,
                                           SayRequest, SpeechUpload)
-from parley.services import catalog, conversations, speech, stats
+from parley.services import conversations, speech, usecases
 
 from ..deps import require_user
 from ..usage import capture_usage
@@ -25,17 +24,13 @@ router = APIRouter(tags=['conversations'])
 
 @router.get('/api/conversations/{conversation_id}')
 def get_conversation(conversation_id: int, user: dict = Depends(require_user)):
-    with connect() as db:
-        conv = catalog.get_conversation(db, conversation_id)
-        conv['speech'] = stats.conversation_speech(db, conversation_id)
-        return conv
+    return usecases.conversation_detail(conversation_id)
 
 
 @router.post('/api/conversations')
 def start_conversation(payload: Optional[ConversationCreate] = None, user: dict = Depends(require_user)):
     data = payload or ConversationCreate()
-    with connect() as db:
-        return catalog.start_conversation(db, data.scenario_id, data.difficulty)
+    return usecases.start_conversation(data.scenario_id, data.difficulty)
 
 
 @router.post('/api/conversations/{conversation_id}/hint')

@@ -344,6 +344,35 @@ def _item_counts(db):
     }
 
 
+def _escape_like(text):
+    return text.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+
+
+def _search_clause(db, query):
+    """WHERE fragment matching items whose text contains ``query`` (any case).
+
+    Uses the ``items_fts`` trigram index (db.migrations v2), which only looks
+    at the text values inside an item, not its JSON key names. Trigrams need
+    three characters, so shorter queries (most two-character Chinese words)
+    scan the same index text with LIKE. Without FTS5 the raw columns are
+    scanned instead.
+    """
+    has_fts = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='items_fts'"
+    ).fetchone()
+    if has_fts and len(query) >= 3:
+        phrase = '"' + query.replace('"', '""') + '"'
+        return 'id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)', [phrase]
+    pattern = '%' + _escape_like(query.lower()) + '%'
+    if has_fts:
+        return "id IN (SELECT rowid FROM items_fts WHERE LOWER(body) LIKE ? ESCAPE '\\')", [pattern]
+    return (
+        "(LOWER(COALESCE(data, '')) LIKE ? ESCAPE '\\' "
+        "OR LOWER(COALESCE(error_type, '')) LIKE ? ESCAPE '\\')",
+        [pattern, pattern],
+    )
+
+
 def items_page(db, limit=50, offset=0, q='', kind='', entry_type=''):
     try:
         limit = int(limit)
@@ -364,13 +393,11 @@ def items_page(db, limit=50, offset=0, q='', kind='', entry_type=''):
     if entry_type:
         where.append('entry_type=?')
         params.append(entry_type)
-    query = (q or '').strip()
+    query = (q or '').strip()[:200]
     if query:
-        pattern = f'%{query.lower()}%'
-        where.append(
-            "(LOWER(COALESCE(data, '')) LIKE ? OR LOWER(COALESCE(error_type, '')) LIKE ?)"
-        )
-        params.extend([pattern, pattern])
+        clause, values = _search_clause(db, query)
+        where.append(clause)
+        params.extend(values)
     clause = ' AND '.join(where)
     total = db.execute(f'SELECT COUNT(*) FROM items WHERE {clause}', params).fetchone()[0]
     rows = db.execute(

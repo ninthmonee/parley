@@ -4,8 +4,7 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from parley import __version__
 from parley.core.errors import ApiError
-from parley.db.connection import today
-from parley.services.backup import MAX_BACKUP_BYTES, create_backup, restore_backup
+from parley.services.backup import MAX_BACKUP_BYTES, backup_filename, create_backup, restore_backup
 
 from ..deps import require_user
 
@@ -20,7 +19,7 @@ def health():
 @router.get('/api/backup')
 def backup(user: dict = Depends(require_user)):
     body = create_backup()
-    name = f'parley-{today().isoformat()}.sqlite3'
+    name = backup_filename()
     return Response(body, media_type='application/x-sqlite3',
                     headers={'Content-Disposition': f'attachment; filename="{name}"'})
 

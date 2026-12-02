@@ -47,4 +47,7 @@ def synthesize(data, preview=False):
 
 
 def list_voices(cfg=None):
-    return tts.list_voices(cfg or load_config())
+    try:
+        return tts.list_voices(cfg or load_config())
+    except tts.TTSError as err:
+        raise ApiError(str(err), 502)

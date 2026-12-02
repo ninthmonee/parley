@@ -5,9 +5,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends
 
 from parley.core.settings import load_config
-from parley.db.connection import connect
 from parley.schemas.grammar import GrammarCheck, GrammarDrill, GrammarLesson
-from parley.services import catalog, grammar
+from parley.services import grammar, usecases
 
 from ..deps import require_user
 from ..usage import capture_usage
@@ -17,20 +16,17 @@ router = APIRouter(tags=['grammar'])
 
 @router.get('/api/grammar')
 def overview(user: dict = Depends(require_user)):
-    with connect() as db:
-        return catalog.grammar_overview(db)
+    return usecases.grammar_overview()
 
 
 @router.get('/api/grammar/sessions/{session_id}')
 def session(session_id: int, user: dict = Depends(require_user)):
-    with connect() as db:
-        return grammar.grammar_session(db, session_id)
+    return usecases.grammar_session(session_id)
 
 
 @router.get('/api/grammar/{topic}')
 def topic(topic: str, user: dict = Depends(require_user)):
-    with connect() as db:
-        return catalog.topic_detail(db, topic)
+    return usecases.grammar_topic(topic)
 
 
 @router.post('/api/grammar/{topic}/lesson')

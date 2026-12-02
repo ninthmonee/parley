@@ -1,11 +1,14 @@
 """FastAPI application entry point."""
 
+import os
 import sqlite3
 from contextlib import asynccontextmanager
 
+from anyio import to_thread
 from fastapi import FastAPI
 
 from parley import __version__
+from parley.core import config
 from parley.core.config import configure_runtime
 from parley.db.connection import init_db
 from parley.services import auth
@@ -15,9 +18,22 @@ from .api.middleware import LocalOnlyMiddleware
 from .api.router import router
 
 
+def _protect_data_dir():
+    """Practice records, recordings and API keys: readable by this account only."""
+    config.DATA.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(config.DATA, 0o700)
+    except OSError:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_runtime()
+    _protect_data_dir()
+    # Sync routes run in AnyIO's worker threads; model and speech calls can
+    # hold one for a minute, so allow more than the default 40 at once.
+    to_thread.current_default_thread_limiter().total_tokens = 100
     init_db()
     from parley.services.scenarios import recover_generation_jobs
     try:

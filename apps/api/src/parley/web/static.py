@@ -26,6 +26,7 @@ _static_cache = {}  # file path -> (mtime_ns, size, body, gzipped body or None, 
 _static_lock = threading.Lock()
 
 
+@config.on_reconfigure
 def reset_cache():
     with _static_lock:
         _static_cache.clear()
