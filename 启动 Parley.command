@@ -1,5 +1,5 @@
 #!/bin/bash
-# Double-click to start Parley in development mode: code changes take effect without a restart.
+# Double-click to start the Parley monorepo in development mode.
 cd "$(dirname "$0")"
-(sleep 1.5 && open "http://127.0.0.1:8780") &
-python3 server.py --dev
+(sleep 2 && open "http://127.0.0.1:5173") &
+./parley dev

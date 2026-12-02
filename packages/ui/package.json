@@ -1,0 +1,18 @@
+{
+  "name": "@parley/ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.jsx"
+  },
+  "peerDependencies": {
+    "@radix-ui/react-dialog": "^1.3.1",
+    "motion": "^14.14.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-icons": "^5.5.0",
+    "sonner": "^2.0.8",
+    "vaul": "^1.1.2"
+  }
+}

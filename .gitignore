@@ -1,10 +1,32 @@
+# Runtime data (practice records, accounts, API keys)
 data/
+
+# Dependencies
+node_modules/
+.venv/
+apps/api/.venv/
+
+# Build output
+apps/web/dist/
+dist/
+*.zip
+
+# Python
 __pycache__/
 *.pyc
+*.egg-info/
+.pytest_cache/
+
+# Editors / OS
 .DS_Store
-frontend/node_modules/
-Claude outputs/
+.idea/
+.vscode/
+
+# Secrets
 .env
 .env.*
 !.env.example
+
+# Misc
 *.log
+Claude outputs/

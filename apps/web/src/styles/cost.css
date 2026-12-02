@@ -1,0 +1,37 @@
+.budget-card {
+  margin-top: 18px;
+  padding: 18px 20px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--sheet);
+  display: grid;
+  gap: 12px;
+}
+.budget-card.alert { border-color: color-mix(in srgb, var(--wrong) 42%, var(--rule)); background: color-mix(in srgb, var(--wrong-soft) 36%, var(--sheet)); }
+.budget-card.budget-empty { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.budget-empty div { display: grid; gap: 3px; }
+.budget-empty strong, .budget-head strong { font-weight: 600; }
+.budget-empty span, .budget-head span { color: var(--muted); font-size: 12.5px; }
+.budget-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.budget-head > div { display: grid; gap: 3px; }
+.budget-rows { display: grid; gap: 9px; }
+.budget-row { display: grid; grid-template-columns: 44px minmax(80px, 1fr) auto 62px; align-items: center; gap: 10px; font-size: 12.5px; }
+.budget-row > span { color: var(--ink-2); }
+.budget-row > i { height: 7px; border-radius: 99px; background: var(--rule-2); overflow: hidden; }
+.budget-row > i > b { display: block; height: 100%; border-radius: inherit; background: var(--right); }
+.budget-card.alert .budget-row > i > b { background: var(--wrong); }
+.budget-row > em { color: var(--ink-2); font-style: normal; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.budget-row > small { color: var(--muted); text-align: right; white-space: nowrap; }
+.budget-card > p { margin: 0; color: var(--wrong); font-size: 12.5px; }
+.restore-confirm {
+  display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 6px 10px; border-radius: 10px; background: var(--wrong-soft); color: var(--ink-2);
+  font-size: 12.5px;
+}
+.restore-confirm > span { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 620px) {
+  .budget-row { grid-template-columns: 36px minmax(50px, 1fr) auto; }
+  .budget-row > small { display: none; }
+  .budget-card.budget-empty { align-items: flex-start; flex-direction: column; }
+}

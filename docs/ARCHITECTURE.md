@@ -1,0 +1,183 @@
+# Parley 后端架构
+
+更新于 2026-12-02。本文件描述 FastAPI 迁移后的企业级后端边界、请求生命周期和扩展规则。
+
+## 设计目标
+
+- 单机优先：默认只监听 `127.0.0.1`，数据和密钥留在本机。
+- 清晰分层：HTTP 适配、请求校验、业务用例、外部服务、存储互不混杂。
+- 可独立开发：前端 Vite 与后端 Uvicorn 可分别启动，也支持一起热更新。
+- 可演进：新增路由、模型服务、语音服务和工作区包不需要改启动脚本。
+- 可验证：关键流程由 Pytest + FastAPI `TestClient` 覆盖，不依赖真实外网模型。
+
+## 技术选型
+
+| 领域 | 选型 | 原因 |
+| --- | --- | --- |
+| HTTP | FastAPI + Uvicorn | 类型化请求模型、OpenAPI、SSE 与依赖注入 |
+| 校验 | Pydantic v2 | 路由层输入校验与结构化错误 |
+| 存储 | SQLite | 单机零运维；每个账户独立数据库 |
+| 测试 | Pytest + TestClient | 同进程验证 HTTP、流式响应和账户隔离 |
+| 前端 | React 19 + Vite | 页面内 HMR，独立开发与构建 |
+| 图表 | ECharts 6.1（按需模块） | 统一主题跟随、响应式缩放和可访问的交互提示 |
+| 编排 | 自定义 `./parley` | 统一安装、开发、测试、诊断和打包 |
+
+## 目录与依赖方向
+
+```text
+api/routes  ->  schemas
+     |
+     v
+  services  ->  providers / content
+     |
+     v
+    core  ->  db / web
+```
+
+规则：
+
+- `api/routes` 只处理 HTTP 参数、状态码、Cookie、SSE 和响应转换。
+- `schemas` 只描述请求体，不放业务逻辑。
+- `services` 是业务用例层，负责事务、权限后的数据访问和外部服务编排。
+- `providers` 封装 LLM、TTS、价格等外部能力，路由不得直接发 HTTP 请求。
+- `core` 提供配置、用户上下文、安全和设置；不得反向依赖 `api`。
+- `db` 只负责连接、schema、迁移和事务，不包含产品流程。
+- `web` 只负责静态资源与开发刷新，不参与 API 业务。
+
+### 为什么保留 `src/parley` 这一层
+
+`apps/api/src` 与 `apps/api/tests`、`.venv`、`pyproject.toml` 分离，是 Python 的标准 `src` layout；`parley` 是可导入包名，入口稳定为 `parley.main:app`。如果直接使用 `src/main.py`、`src/services/`，这些顶层模块容易与第三方包或后续新增目录重名，打包时也不容易精确收集源码。因此这里的两层分别承担“源码根”和“包根”，并不是重复嵌套。
+
+## 请求生命周期
+
+1. `LocalOnlyMiddleware` 拒绝非本机 Host/Origin，并限制超大请求体。
+2. FastAPI 匹配 `api/router.py` 中的路由。静态与 SPA fallback 始终最后挂载。
+3. `Depends(require_user)` 读取 `parley_session` Cookie，查询账户并调用 `set_user()`。
+4. `contextvars` 把当前账户传给同步服务；SQLite、设置和用量都按该账户路由到 `data/users/<id>/`。
+5. 路由调用 `services`。模型与语音用量通过上下文中的 usage sink 自动归属到当前请求和相关对话。
+6. 依赖生成器的 `finally` 恢复上一个用户上下文，避免线程池复用时串账户。
+
+流式接口 `/api/conversations/{id}/say` 会复制当前上下文到独立事件生成器；即使响应迭代发生在其他线程，用户数据库和用量归属仍然正确。客户端断开或模型失败时，未完成的用户消息会回滚，不留下孤儿轮次。
+
+## 评分校准
+
+复盘分数不是直接信任模型输出：
+
+- 提示词定义统一的 0–29 / 30–49 / 50–64 / 65–79 / 80–89 / 90–100 分档，并要求模型给出四项 `score_evidence` 和 1–5 的 `score_confidence`。
+- `prompts.clean_debrief` 会结合本轮学习者轮数、词数、纠错数量、升级建议、语气问题和完成标准比例，对任务、语法、地道度和语气分做确定性上下限约束。
+- “目标未达成”不可能得到高任务分；声称达成但完成标准不足三分之二会压在 70 以下；零纠错且至少三轮时语法有最低分，纠错密度过高则有上限。
+- 每次复盘保存 `score_meta`，包括 rubric 版本、信号、证据和所有校准动作，前端可展开查看。
+
+这样同类表现在不同模型、不同场次下更可比，挑战解锁也建立在更稳定的任务分上。
+
+## 上下文预算
+
+角色对话、提示和复盘都通过 `services/context_budget.py` 控制 token：
+
+- 最近原文优先保留；单条消息过长会截断到安全长度。
+- 超预算的较早轮次合并为滚动摘要，写入 `conversations.summary` 和 `summary_upto`，下次直接复用，不重复总结。
+- 摘要使用分析模型，记录为 `context_summary` 用量；摘要失败时降级为只保留最近原文，不阻断对话。
+- 角色对话把摘要注入角色系统提示；复盘把摘要放在转写前；重练复盘也会压缩上一次对话。
+
+## 复习调度
+
+复习是可离线、可重复的本地流程，不依赖模型：
+
+- `items.entry_type` 把收藏内容分成 `word` 和 `sentence`；查询、到期计数和前端筛选都以该字段为准。
+- 旧数据在迁移时按内容推断类型，之后新增条目自动写入明确类型。
+- `services/review.py` 的 `check` 只做确定性对比：先把缩写、英式拼写和常见口语写法归一化，再让单词走编辑距离、句子走 token 覆盖/漏词/多词/SequenceMatcher 阈值判分。
+- 错句按 `stage` 推进：`0` 改错（原错句 → 正确句），`1` 中译英（中文提示 → 新句子），`2+` 从遮词补全、情境输出和口头输出中随机选择；缺少中文提示时自动跳过第二阶段。每阶段都可以带一组 `practice.answers` 作为可接受表达。
+- 没有中文提示的句子使用遮词补全，遮住一个实词，避免直接暴露参考原文。
+- 评分使用 FSRS v5 的 `again / hard / good / easy` 四档，保存 stability、difficulty、reps、lapses 和 state；`again` 约 10 分钟后到期，其余间隔随历史表现增长。
+- 连续 lapse 达到 8 次的卡片会写入 `suspended=1`，从到期队列中移除；用户在笔记本里恢复后清除暂停并重新排期。
+- 复习判分和排程不写 `usage_events`，因此不会产生模型费用。
+
+## 后台生成任务
+
+场景生成是耗时请求，任务状态独立于 HTTP 连接：
+
+- `generation_jobs` 保存任务 id、账户、状态、阶段、进度、消息、错误和结果。
+- 前端通过 `/api/jobs/active` 恢复未完成任务并轮询阶段进度，离开页面不会丢任务。
+- 任务产生的模型用量带 `job_id`，可以归入“后台生成”成本。
+- 进程启动时 `recover_generation_jobs` 会把遗留的 running 任务标记为中断；当前只保证状态一致，不支持从中断处继续生成。
+
+## 用量和成本
+
+`usage_events` 是唯一的调用账本，写入时完成归属和定价：
+
+- 每条记录区分 `llm` / `tts`，保存 provider、model、token、字符、任务、对话和后台任务 id。
+- 汇总使用 SQL 聚合，不再把全部记录读进内存；文本和语音成本分开统计。
+- 没有价格表的调用保持 `priced=0`，前端显示“未定价”，不会伪装成零成本。
+- 语音缓存命中时不重复记账；后台生成和上下文摘要也使用同一套归属逻辑。
+
+## 引导与主题
+
+- 首次引导在真实页面元素上高亮，按目标位置计算遮罩和卡片位置，高亮区域外扩留出空隙；不再用弹窗承载操作。
+- 主题变量由 `packages/theme` 统一提供，对话页与其他页面共用同一套 CSS 变量，避免暗色对话页和亮色主页面割裂。
+- AI 自定义主题仍走设置接口，生成结果与预设主题使用同一套变量契约。
+
+## 数据边界
+
+```text
+data/
+  accounts.sqlite3              账户、密码哈希、登录会话
+  config.json                   所有账户共享的模型/语音配置与按域名保存的 key
+  users/<id>/parley.sqlite3     该账户的场景、对话、复盘、复习、语法、连续剧和用量
+  users/<id>/settings.json      该账户的个人设置
+```
+
+- 密码只保存加盐哈希；会话 Cookie 为 `HttpOnly; SameSite=Strict`。
+- 每个账户使用独立数据库，跨账户访问对话或条目会返回 404。
+- 自动复盘的条目带 `origin='debrief'`；用户收藏后改为 `origin='user'`。
+- 重新复盘只清理“自动生成、未收藏、未复习”的条目，并按原文去重，避免数据丢失或重复。
+
+## 错误模型
+
+| 场景 | 状态码 | 响应 |
+| --- | --- | --- |
+| 未登录 | 401 | `{"error":"请先登录","auth":true}` |
+| 业务校验失败 | 400/409 | `{"error":"..."}` |
+| Pydantic 校验失败 | 400/422 | `{"error":"字段: 原因","detail":[...]}` |
+| 模型服务失败 | 502 | `{"error":"..."}` |
+| 不存在或跨账户资源 | 404 | `{"error":"..."}` |
+
+路由和服务层统一抛出 `ApiError`；`LLMError` 与请求校验错误在 `api/errors.py` 中集中转换。
+
+## 扩展指南
+
+### 新增一个 API
+
+1. 在 `schemas/` 定义请求模型。
+2. 在 `services/` 实现业务函数，保持可被测试直接调用。
+3. 在 `api/routes/` 添加薄路由并声明 `Depends(require_user)`。
+4. 在 `api/router.py` 注册；静态路由必须保持最后。
+5. 在 `apps/api/tests/` 用 `TestClient` 覆盖成功、失败和账户隔离。
+
+### 新增模型或语音服务
+
+在 `providers/` 增加适配器和预设，不要改动路由。需要计费时在调用处使用 `llm.capture_usage` 或 TTS 用量事件，让 `services/usage.py` 统一记账。
+
+### 新增前端页面
+
+页面放 `apps/web/src/pages/`，路由和导航在 `apps/web/src/main.jsx` 注册；可复用组件优先放到 `packages/ui`。
+
+## 开发与生产
+
+```sh
+./parley setup
+./parley dev              # API + Vite 热更新
+./parley dev api          # 只开发后端
+./parley dev web          # 只开发前端
+./parley test             # 构建 + Pytest
+./parley build            # 生成 apps/web/dist
+./parley start            # Uvicorn 托管构建产物
+./parley package          # 生成干净 ZIP
+```
+
+后端 OpenAPI 文档在 `http://127.0.0.1:8780/api/docs`。生产模式由 FastAPI 直接托管 `apps/web/dist`，未知的 `/api/*` 始终返回 JSON 404，不会被 SPA fallback 吞掉。
+
+## 已知取舍
+
+- SQLite 适合单机与低并发；多实例部署需要改为 PostgreSQL，并把会话和锁移出进程内。
+- 账户共享模型与语音 key，个人练习数据隔离；这符合本机多账户场景，但不适合公网 SaaS。
+- 真正发音评估、同义词/可接受答案识别和生成任务断点续跑仍是后续能力，不在本次范围内。

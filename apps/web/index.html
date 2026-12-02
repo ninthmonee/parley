@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F3F4F1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11151D" media="(prefers-color-scheme: dark)">
+<meta name="author" content="Tianye (ninthmonee)">
+<meta name="copyright" content="Copyright © 2026 Tianye (ninthmonee)">
+<meta name="license" content="MIT">
+<title>Parley · 每日英语沟通排练</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script>
+try {
+  var saved = JSON.parse(localStorage.getItem('parley.theme') || 'null');
+  if (saved) {
+    var mode = saved.mode === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'ink' : 'paper') : saved.mode;
+    var el = document.documentElement;
+    el.dataset.theme = mode || 'paper';
+    var vars = {paper:'--paper',sheet:'--sheet',sheet2:'--sheet-2',ink:'--ink',ink2:'--ink-2',muted:'--muted',rule:'--rule',rule2:'--rule-2',accent:'--accent',accentSoft:'--accent-soft',gold:'--gold',wrong:'--wrong',wrongSoft:'--wrong-soft',right:'--right',rightSoft:'--right-soft',stage:'--stage',stage2:'--stage-2',stage3:'--stage-3',stageInk:'--stage-ink',stageInk2:'--stage-ink-2',stageMuted:'--stage-muted',stageLine:'--stage-line',wave:'--wave'};
+    if (saved.tokens) Object.keys(vars).forEach(function (k) { if (saved.tokens[k]) el.style.setProperty(vars[k], saved.tokens[k]); });
+  }
+} catch (e) {}
+</script>
+<script type="module" src="/src/main.jsx"></script>
+</head>
+<body>
+<div id="root"></div>
+<noscript>Parley 需要启用 JavaScript。</noscript>
+</body>
+</html>

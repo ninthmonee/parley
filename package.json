@@ -1,0 +1,29 @@
+{
+  "name": "parley",
+  "private": true,
+  "license": "MIT",
+  "author": "Tianye (ninthmonee)",
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/ninthmonee/parley.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "workspaces": [
+    "apps/web",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "./parley dev",
+    "dev:api": "./parley dev api",
+    "dev:web": "./parley dev web",
+    "dev:web:with-api": "./parley dev web --with-api",
+    "build": "./parley build",
+    "test": "./parley test",
+    "package": "./parley package",
+    "doctor": "./parley doctor",
+    "clean": "./parley clean"
+  }
+}

@@ -1,6 +1,6 @@
 # Parley 前端重做方案（已确认，2026-11-30）
 
-> 给下一个对话的交接说明：打开网络权限后，在新对话里让 Claude 先读这个文件，再按它重做 `frontend/`。
+> 历史方案留档。前端路径已迁移到 `apps/web/`，通用组件在 `packages/ui/`，主题在 `packages/theme/`；当前开发命令见 [`MONOREPO.md`](MONOREPO.md)。
 
 ## 组件库
 

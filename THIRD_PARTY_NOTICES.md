@@ -11,11 +11,11 @@ third-party assets and software distributed with or used to build Parley.
 - **Lora**, Copyright 2011 The Lora Project Authors
   (https://github.com/cyrealtype/Lora-Cyrillic), with Reserved Font Name
   "Lora". Licensed under the SIL Open Font License, Version 1.1. See
-  [`frontend/src/fonts/OFL-Lora.txt`](frontend/src/fonts/OFL-Lora.txt).
+  [`apps/web/src/fonts/OFL-Lora.txt`](apps/web/src/fonts/OFL-Lora.txt).
 - **DM Sans**, Copyright 2014 The DM Sans Project Authors
   (https://github.com/googlefonts/dm-fonts). Licensed under the SIL Open Font
   License, Version 1.1. See
-  [`frontend/src/fonts/OFL-DMSans.txt`](frontend/src/fonts/OFL-DMSans.txt).
+  [`apps/web/src/fonts/OFL-DMSans.txt`](apps/web/src/fonts/OFL-DMSans.txt).
 
 ## Frontend dependencies
 
@@ -29,14 +29,24 @@ licensed under the MIT License:
 - Sonner
 - cmdk
 - Radix UI Dialog
-- esbuild
+- Vite
 
 The installed versions and complete transitive dependency list are recorded in
-[`frontend/package-lock.json`](frontend/package-lock.json). Copyright notices
-for each package are available in its corresponding `frontend/node_modules`
+[`package-lock.json`](package-lock.json). Copyright notices
+for each package are available in its corresponding `node_modules`
 package.
 
 ## Runtime
 
-Parley's Python server uses only Python's standard library and does not bundle
-additional Python packages.
+The Python backend uses the following packages. Versions are declared in
+[`apps/api/pyproject.toml`](apps/api/pyproject.toml); transitive dependencies
+are resolved by pip.
+
+- **FastAPI** (MIT), https://fastapi.tiangolo.com/
+- **Starlette** (BSD-3-Clause), https://www.starlette.io/
+- **Uvicorn** (BSD-3-Clause), https://www.uvicorn.org/
+- **Pydantic** (MIT), https://docs.pydantic.dev/
+- **AnyIO** (MIT), https://anyio.readthedocs.io/
+- **HTTPX** (BSD-3-Clause), used by the test client,
+  https://www.python-httpx.org/
+- **Pytest** (MIT), used for tests, https://pytest.org/

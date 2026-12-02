@@ -54,9 +54,9 @@ Parley 已经具备完整的“场景练习 → 复盘 → 复习 → 再练”�
 
 相关实现：
 
-- [`frontend/src/lib/voice.js`](../frontend/src/lib/voice.js) 中的 `useDictation` 只输出文字。
+- [`apps/web/src/lib/voice.js`](../apps/web/src/lib/voice.js) 中的 `useDictation` 只输出文字。
 - 同一文件中的 `shadowScore` 只做单词匹配。
-- [`frontend/src/pages/Scene.jsx`](../frontend/src/pages/Scene.jsx) 提交的是识别后的文本。
+- [`apps/web/src/pages/Scene.jsx`](../apps/web/src/pages/Scene.jsx) 提交的是识别后的文本。
 
 ### 影响
 
@@ -89,8 +89,8 @@ Parley 已经具备完整的“场景练习 → 复盘 → 复习 → 再练”�
 
 相关实现：
 
-- [`server.py`](../server.py) 的 `/api/messages/<id>/check`。
-- [`prompts.py`](../prompts.py) 的 `check_messages` 与 `debrief_messages`。
+- [`apps/api/src/parley/services/conversations.py`](../apps/api/src/parley/services/conversations.py) 的 `check_message`。
+- [`apps/api/src/parley/content/prompts.py`](../apps/api/src/parley/content/prompts.py) 的 `check_messages` 与 `debrief_messages`。
 
 ### 影响
 
@@ -133,9 +133,9 @@ Parley 已经具备完整的“场景练习 → 复盘 → 复习 → 再练”�
 
 相关实现：
 
-- [`frontend/src/pages/Insights.jsx`](../frontend/src/pages/Insights.jsx) 的趋势图。
-- [`server.py`](../server.py) 的 `stats` 与 `good_conversations`。
-- [`prompts.py`](../prompts.py) 的评分提示词。
+- [`apps/web/src/pages/Insights.jsx`](../apps/web/src/pages/Insights.jsx) 的趋势图。
+- [`apps/api/src/parley/services/stats.py`](../apps/api/src/parley/services/stats.py) 与 [`apps/api/src/parley/services/series.py`](../apps/api/src/parley/services/series.py) 的挑战统计。
+- [`apps/api/src/parley/content/prompts.py`](../apps/api/src/parley/content/prompts.py) 的评分提示词。
 
 当前没有记录评分模型、提示词版本、评分量表锚点或难度修正，因此用户看到的变化可能来自题目不同、模型不同，而不是能力变化。
 
@@ -169,8 +169,8 @@ Parley 已经具备完整的“场景练习 → 复盘 → 复习 → 再练”�
 
 相关实现：
 
-- [`frontend/src/pages/Today.jsx`](../frontend/src/pages/Today.jsx)。
-- [`frontend/src/pages/Onboarding.jsx`](../frontend/src/pages/Onboarding.jsx)。
+- [`apps/web/src/pages/Today.jsx`](../apps/web/src/pages/Today.jsx)。
+- [`apps/web/src/pages/Onboarding.jsx`](../apps/web/src/pages/Onboarding.jsx)。
 
 ### 影响
 
@@ -204,8 +204,8 @@ Parley 已经具备完整的“场景练习 → 复盘 → 复习 → 再练”�
 
 相关实现：
 
-- [`frontend/src/pages/Review.jsx`](../frontend/src/pages/Review.jsx)。
-- [`server.py`](../server.py) 的 `/api/review/check` 与 `/api/review/rate`。
+- [`apps/web/src/pages/Review.jsx`](../apps/web/src/pages/Review.jsx)。
+- [`apps/api/src/parley/services/review.py`](../apps/api/src/parley/services/review.py) 的 `check` 与 `rate_item`。
 
 ### 影响
 
@@ -237,7 +237,7 @@ Parley 已经具备完整的“场景练习 → 复盘 → 复习 → 再练”�
 
 相关实现：
 
-- [`server.py`](../server.py) 的 `good_conversations` 与挑战解锁逻辑。
+- [`apps/api/src/parley/services/series.py`](../apps/api/src/parley/services/series.py) 的挑战解锁逻辑。
 
 ### 影响
 
@@ -268,9 +268,9 @@ Parley 已经具备完整的“场景练习 → 复盘 → 复习 → 再练”�
 
 相关实现：
 
-- [`frontend/src/pages/Onboarding.jsx`](../frontend/src/pages/Onboarding.jsx)。
-- [`frontend/src/pages/Settings.jsx`](../frontend/src/pages/Settings.jsx)。
-- [`server.py`](../server.py) 的 `SHARED_KEYS` 与 `/api/backup`。
+- [`apps/web/src/pages/Onboarding.jsx`](../apps/web/src/pages/Onboarding.jsx)。
+- [`apps/web/src/pages/Settings.jsx`](../apps/web/src/pages/Settings.jsx)。
+- [`apps/api/src/parley/core/config.py`](../apps/api/src/parley/core/config.py) 的 `SHARED_KEYS` 与 [`apps/api/src/parley/services/backup.py`](../apps/api/src/parley/services/backup.py)。
 
 ### 影响
 
@@ -312,8 +312,8 @@ Parley 已经具备完整的“场景练习 → 复盘 → 复习 → 再练”�
 
 相关实现：
 
-- [`server.py`](../server.py) 的 `stream_reply`。
-- [`frontend/src/pages/Scene.jsx`](../frontend/src/pages/Scene.jsx) 的发送与流式事件处理。
+- [`apps/api/src/parley/services/conversations.py`](../apps/api/src/parley/services/conversations.py) 的 `prepare_stream` 与 [`apps/api/src/parley/api/routes/conversations.py`](../apps/api/src/parley/api/routes/conversations.py) 的 SSE 适配。
+- [`apps/web/src/pages/Scene.jsx`](../apps/web/src/pages/Scene.jsx) 的发送与流式事件处理。
 
 ### 影响
 

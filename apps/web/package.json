@@ -1,0 +1,34 @@
+{
+  "name": "@parley/web",
+  "private": true,
+  "license": "MIT",
+  "author": "Tianye (ninthmonee)",
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/ninthmonee/parley.git"
+  },
+  "type": "module",
+  "description": "Parley React front end. Vite builds to apps/web/dist.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@parley/theme": "*",
+    "@parley/ui": "*",
+    "@radix-ui/react-dialog": "^1.3.1",
+    "cmdk": "^1.1.1",
+    "echarts": "^6.1.0",
+    "motion": "^14.14.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-icons": "^5.5.0",
+    "sonner": "^2.0.8",
+    "vaul": "^1.1.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.0.0"
+  }
+}
