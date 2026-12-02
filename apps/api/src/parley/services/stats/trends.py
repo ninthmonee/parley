@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 from parley.db.connection import today
 
-from .transfer import _expression_text, _matchable_phrase, _normalized_phrase, _phrase_in
+from .transfer import _expression_text, _matchable_phrase, _normalized_phrase, reuse_matches
 
 
 def _empty_speech():
@@ -98,13 +98,7 @@ def _expression_reuse_between(db, start, end):
         text = _normalized_phrase(row['content'])
         if text:
             messages.append({'text': text, 'created_at': row['created_at'] or ''})
-    reused = sum(
-        1 for item in phrases
-        if any(
-            message['created_at'] > item['created_at'] and _phrase_in(item['phrase'], message['text'])
-            for message in messages
-        )
-    )
+    reused = sum(1 for matches in reuse_matches(phrases, messages) if matches)
     total = len(phrases)
     return {'total': total, 'reused': reused, 'rate': round(reused / total, 3) if total else 0}
 

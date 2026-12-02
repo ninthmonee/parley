@@ -162,7 +162,8 @@ def _stream_impl(cid, conv, msgs, user_id, cfg, state, summary=None):
         raise
     except (llm.LLMError, OSError, ValueError) as err:
         _drop_user_line(user_id)
-        yield {'type': 'error', 'message': str(err), 'user_id': user_id}
+        yield {'type': 'error', 'message': str(err), 'user_id': user_id,
+               'code': getattr(err, 'code', 'llm_failed')}
         return
     raw = ''.join(parts)
     reply = visible_reply(raw, final=True).strip() or '…'

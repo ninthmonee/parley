@@ -18,7 +18,7 @@ import urllib.request
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from parley.core.errors import UpstreamError
+from parley.core.errors import SpendGuard, UpstreamError
 
 try:
     import certifi
@@ -41,6 +41,19 @@ PRESETS = {
 
 class LLMError(UpstreamError):
     pass
+
+
+class LLMBudgetExceeded(LLMError):
+    """Refused before calling the provider: the account's budget is used up."""
+
+    status = 402
+    code = 'budget_exceeded'
+
+
+def _check_budget(cfg):
+    message = SpendGuard.refusal(cfg, 'llm')
+    if message:
+        raise LLMBudgetExceeded(message)
 
 
 MAX_ATTEMPTS = 3
@@ -219,6 +232,7 @@ def complete(cfg, messages, *, json_mode=False, temperature=0.7, task='', model=
         _report(cfg, task, model or cfg.get('model') or 'demo', prompt_text=_prompt_text(messages),
                 completion_text=text, latency_ms=_elapsed_ms(started))
         return text
+    _check_budget(cfg)
     body = _body(cfg, messages, json_mode, False, temperature, model)
     attempts = 0
     last = None
@@ -275,6 +289,7 @@ def stream(cfg, messages, *, temperature=0.8, task='', model=None, timeout=120):
         _report(cfg, task, model or cfg.get('model') or 'demo', prompt_text=_prompt_text(messages),
                 completion_text=text, latency_ms=_elapsed_ms(started))
         return
+    _check_budget(cfg)
     body = _body(cfg, messages, False, True, temperature, model)
     stream_options = body.get('stream_options') if isinstance(body.get('stream_options'), dict) else {}
     stream_options.setdefault('include_usage', True)

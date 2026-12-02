@@ -133,6 +133,38 @@ api/routes  ->  schemas
 - 汇总使用 SQL 聚合，不再把全部记录读进内存；文本和语音成本分开统计。
 - 没有价格表的调用保持 `priced=0`，前端显示“未定价”，不会伪装成零成本。
 - 语音缓存命中时不重复记账；后台生成和上下文摘要也使用同一套归属逻辑。
+- 每条记录带 `request_id`（迁移 v3），能从一次失败的请求查到它发出的全部模型和语音调用。
+
+### 超出预算后停止
+
+`core.errors.SpendGuard` 是服务商层的“调用前检查”挂钩：服务商不能依赖 services，所以由 `services/usage.py` 在导入时把 `budget_refusal` 装进去。开启 `budget_hard_stop` 后，每次真正调用付费模型（`llm.complete` / `llm.stream`）或语音（`tts.synthesize`）前都会查今日和本月已定价花费，超出就抛 `LLMBudgetExceeded` / `TTSBudgetExceeded`（HTTP 402，`code=budget_exceeded`，流式对话里是 `error` 事件并撤回本轮发言）。demo 模型、浏览器朗读和语音缓存命中不经过检查；未定价的调用不计入花费，因此不会因自定义模型而误停。
+
+## 请求追踪与日志
+
+`RequestContextMiddleware` 是最外层中间件：
+
+- 每个请求生成 16 位 ID（客户端传来的合法 `X-Request-ID` 会沿用），通过 contextvars 传到线程池和流式生成器，写进响应头 `X-Request-ID`。
+- 每个 `/api/` 请求记一行 `parley` 日志：`request id=… method=GET path=/api/today status=200 ms=91.2`。查询参数不写入日志，避免记录搜索词等个人内容；uvicorn 自带的访问日志已关闭，避免重复。日志级别用 `PARLEY_LOG_LEVEL` 调整。
+- 未预料的异常会记录完整堆栈，并返回 JSON 500：`{"error": "服务器出错了，请稍后再试（编号 …）", "request_id": "…"}`；前端遇到 5xx 会把编号显示出来，便于对照日志。
+- 用量记账失败不再静默吞掉，而是写一条带请求 ID 的错误日志。
+
+## 性能基准
+
+`tools/benchmark.py` 用 demo 模型走几场真实对话，再把数据按日期复制出约两年的练习记录，然后逐个请求页面接口、报告中位数和最大耗时；不会碰 `data/`。改动统计、复习或今日页之后先跑一遍：
+
+```sh
+apps/api/.venv/bin/python tools/benchmark.py /tmp/parley-bench
+```
+
+2026-12-02 的基线（约 1900 场对话、1.3 万条发言、7500 条笔记、1.5 万次复习）：今日页 91 ms、进步页 114 ms、复习页 32 ms、笔记本 10 ms，其余页面接口都在 60 ms 以内。
+
+- 表达复用、错误复发原先是“表达 × 发言”“复习 × 错误”的两两比对，现在用倒排索引和按时间排序的二分查找；`tests/test_performance.py` 用最朴素的定义做随机对照，保证结果不变。
+- 今日页只计算连续天数（`stats.practice_streak`），不再调用整页统计。
+- 复习卡只带一份排程预览（`item.preview`），进步页只返回最近 20 场（另附 `sessions_total`）。
+
+## 录音保留
+
+录音只存在本机（`data/users/<id>/speech/`）。设置项 `recording_retention_days`（0 / 7 / 30 / 90 / 365）决定保留多久，启动时对所有账户、保存新录音时对当前账户清理过期文件。删除（单条、清空或过期）只移除音频文件并清空 `audio_path`，语速、停顿等统计保留给趋势图用。
 
 ## 引导与主题
 

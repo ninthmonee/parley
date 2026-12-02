@@ -10,11 +10,12 @@ from fastapi import FastAPI
 from parley import __version__
 from parley.core import config
 from parley.core.config import configure_runtime
+from parley.core.observability import configure_logging
 from parley.db.connection import init_db
-from parley.services import auth
+from parley.services import auth, speech
 
 from .api.errors import install_error_handlers
-from .api.middleware import LocalOnlyMiddleware
+from .api.middleware import LocalOnlyMiddleware, RequestContextMiddleware
 from .api.router import router
 
 
@@ -30,6 +31,7 @@ def _protect_data_dir():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_runtime()
+    configure_logging()
     _protect_data_dir()
     # Sync routes run in AnyIO's worker threads; model and speech calls can
     # hold one for a minute, so allow more than the default 40 at once.
@@ -42,6 +44,10 @@ async def lifespan(app: FastAPI):
         pass
     try:
         auth.prune_sessions()
+    except sqlite3.Error:
+        pass
+    try:
+        speech.purge_all_accounts()
     except sqlite3.Error:
         pass
     yield
@@ -57,6 +63,7 @@ def create_app() -> FastAPI:
         openapi_url='/api/openapi.json',
     )
     app.add_middleware(LocalOnlyMiddleware)
+    app.add_middleware(RequestContextMiddleware)  # added last = outermost
     install_error_handlers(app)
     app.include_router(router)
     return app

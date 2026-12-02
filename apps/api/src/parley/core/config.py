@@ -36,8 +36,9 @@ DEFAULT_CONFIG = {
     'level': 'B1', 'daily_work': 3, 'daily_life': 3,
     'plan_minutes': 20,
     'review_new_limit': 20, 'review_daily_limit': 50, 'fsrs_target_retention': 0.9,
-    'budget_daily': 0, 'budget_monthly': 0, 'budget_alert_pct': 80,
+    'budget_daily': 0, 'budget_monthly': 0, 'budget_alert_pct': 80, 'budget_hard_stop': False,
     'live_check': True, 'tts_auto': True, 'voice': '', 'rate': 1.0,
+    'recording_retention_days': 0,
     'listening_mode': 'sometimes', 'listen_first': False, 'onboarded': False, 'onboarding_step': 0, 'brief_open': True,
     'barge_in': True,
     'theme': 'paper', 'theme_custom': {},
@@ -55,6 +56,9 @@ KEY_STORES = {'api_key': ('api_keys', 'base_url'), 'tts_api_key': ('tts_api_keys
 KEY_MAPS = {store for store, _ in KEY_STORES.values()}
 
 # Settings every user on this computer shares (one API account); everything else is per user.
+# How long voice recordings are kept (days); 0 keeps them until deleted.
+RETENTION_CHOICES = (0, 7, 30, 90, 365)
+
 SHARED_KEYS = {
     'provider', 'base_url', 'api_key', 'model', 'analysis_model', 'extra', 'json_mode',
     'tts_provider', 'tts_base_url', 'tts_api_key', 'tts_model', 'tts_female', 'tts_male', 'tts_coach',

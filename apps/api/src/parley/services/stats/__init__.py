@@ -8,6 +8,7 @@ from .transfer import (  # noqa: F401
     _phrase_in,
     expression_reuse,
     review_recurrence,
+    reuse_matches,
     transfer_stats,
 )
 from .trends import (  # noqa: F401
@@ -28,6 +29,7 @@ from .trends import (  # noqa: F401
     weekly_report,
 )
 from .overview import (  # noqa: F401
+    practice_streak,
     stats,
     streak,
 )

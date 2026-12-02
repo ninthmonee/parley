@@ -1,7 +1,10 @@
-"""Local-only access guard."""
+"""Local-only access guard and per-request context (ID, timing, failures)."""
 
 import json
+import time
 from urllib.parse import urlparse
+
+from parley.core.observability import bind_request_id, fields, log, new_request_id, reset_request_id
 
 ALLOWED_HOSTS = {'127.0.0.1', 'localhost'}
 MAX_BODY = 200_000
@@ -62,3 +65,51 @@ async def _reject(send, status, payload):
                     (b'cache-control', b'no-store')],
     })
     await send({'type': 'http.response.body', 'body': body})
+
+
+class RequestContextMiddleware:
+    """Give each request an ID, log one line per API call, and catch crashes.
+
+    Outermost middleware: the ID is bound before anything else runs, returned
+    as ``X-Request-ID``, and an unexpected exception becomes a JSON 500 that
+    carries the ID instead of a bare stack trace.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http':
+            await self.app(scope, receive, send)
+            return
+        headers = {key.decode('latin-1').lower(): value.decode('latin-1')
+                   for key, value in scope.get('headers') or []}
+        rid = new_request_id(headers.get('x-request-id'))
+        token = bind_request_id(rid)
+        started = time.perf_counter()
+        state = {'status': 500, 'started': False}
+
+        async def send_with_id(message):
+            if message['type'] == 'http.response.start':
+                state['status'] = message['status']
+                state['started'] = True
+                message = {**message, 'headers': [*message.get('headers', []),
+                                                  (b'x-request-id', rid.encode('ascii'))]}
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_id)
+        except Exception:
+            log.exception('unhandled error ' + fields(id=rid, method=scope['method'], path=scope['path']))
+            if not state['started']:
+                await _reject(send_with_id, 500, {
+                    'error': f'服务器出错了，请稍后再试（编号 {rid}）。', 'request_id': rid,
+                })
+        finally:
+            path = scope.get('path', '')
+            if path.startswith('/api/'):
+                log.info('request ' + fields(
+                    id=rid, method=scope['method'], path=path, status=state['status'],
+                    ms=round((time.perf_counter() - started) * 1000, 1),
+                ))
+            reset_request_id(token)

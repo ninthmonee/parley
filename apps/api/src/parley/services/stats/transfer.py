@@ -3,6 +3,7 @@
 import json
 import re
 import unicodedata
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from datetime import date, timedelta
 
@@ -142,6 +143,31 @@ def _phrase_in(phrase, text):
     return bool(phrase) and f' {phrase} ' in f' {text} '
 
 
+def reuse_matches(phrases, messages):
+    """For each phrase, the messages written after it that contain it.
+
+    ``messages`` must be in time order. Builds an inverted index (word ->
+    positions of the messages containing it): a phrase can only occur in a
+    message that contains all of its words, so each phrase is checked only
+    against the messages holding its rarest word, newer than the phrase.
+    """
+    postings = defaultdict(list)
+    for position, message in enumerate(messages):
+        for word in set(message['text'].split()):
+            postings[word].append(position)
+    times = [message['created_at'] for message in messages]
+    result = []
+    for item in phrases:
+        words = item['phrase'].split()
+        rarest = min((postings.get(word, ()) for word in words), key=len) if words else ()
+        first_later = bisect_right(times, item['created_at'])
+        result.append([
+            messages[position] for position in rarest[bisect_left(rarest, first_later):]
+            if _phrase_in(item['phrase'], messages[position]['text'])
+        ])
+    return result
+
+
 def expression_reuse(db):
     """Check saved expressions against later user messages, deterministically."""
     phrases = []
@@ -184,12 +210,7 @@ def expression_reuse(db):
 
     items = []
     reused_total = 0
-    for item in phrases:
-        matches = [
-            message for message in messages
-            if message['created_at'] > item['created_at']
-            and _phrase_in(item['phrase'], message['text'])
-        ]
+    for item, matches in zip(phrases, reuse_matches(phrases, messages)):
         reused = bool(matches)
         reused_total += 1 if reused else 0
         first_at = matches[0]['created_at'][:10] if matches else ''
@@ -225,13 +246,21 @@ def review_recurrence(db):
            GROUP BY i.id
            ORDER BY reviewed_at'''
     ))
-    later_items = list(db.execute(
+    # Mistakes of each type in creation order, so "created after the review"
+    # is a binary search instead of a scan over every mistake.
+    later_by_type = defaultdict(list)
+    for item in db.execute(
         '''SELECT id, error_type, conversation_id, created_at
            FROM items
            WHERE kind='mistake' AND deleted=0
              AND error_type IS NOT NULL AND error_type<>''
            ORDER BY created_at, id'''
-    ))
+    ):
+        later_by_type[item['error_type']].append(item)
+    created_by_type = {
+        error_type: [item['created_at'] or '' for item in rows]
+        for error_type, rows in later_by_type.items()
+    }
 
     by_type = defaultdict(lambda: {'reviewed': 0, 'recurrent': 0, 'last_at': ''})
     total_reviewed = 0
@@ -243,17 +272,17 @@ def review_recurrence(db):
         total_reviewed += 1
         info = by_type[row['error_type']]
         info['reviewed'] += 1
-        later = [
-            item for item in later_items
-            if item['id'] != row['id']
-            and item['error_type'] == row['error_type']
-            and (item['created_at'] or '') > reviewed_at
-            and item['conversation_id'] != row['conversation_id']
-        ]
-        if later:
+        same_type = later_by_type.get(row['error_type'], [])
+        start = bisect_right(created_by_type.get(row['error_type'], []), reviewed_at)
+        # Newest qualifying mistake (if any): walk back from the newest one.
+        latest = next((
+            item for item in reversed(same_type[start:])
+            if item['id'] != row['id'] and item['conversation_id'] != row['conversation_id']
+        ), None)
+        if latest is not None:
             total_recurrent += 1
             info['recurrent'] += 1
-            info['last_at'] = max(info['last_at'], max(item['created_at'] or '' for item in later))
+            info['last_at'] = max(info['last_at'], latest['created_at'] or '')
 
     rows = []
     for error_type, info in by_type.items():

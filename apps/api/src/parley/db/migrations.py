@@ -209,9 +209,17 @@ END;
 """)
 
 
+def m003_usage_request_id(db):
+    """Which HTTP request made each model or speech call (see core.observability)."""
+    if 'request_id' not in _columns(db, 'usage_events'):
+        db.execute('ALTER TABLE usage_events ADD COLUMN request_id TEXT')
+    db.execute('CREATE INDEX IF NOT EXISTS usage_events_request ON usage_events(request_id)')
+
+
 MIGRATIONS = (
     (1, 'baseline', m001_baseline),
     (2, 'items_search', m002_items_search),
+    (3, 'usage_request_id', m003_usage_request_id),
 )
 LATEST = MIGRATIONS[-1][0]
 

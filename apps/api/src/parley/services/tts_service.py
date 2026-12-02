@@ -38,16 +38,12 @@ def synthesize(data, preview=False):
             speaker = speaker_for(db, cid)
     else:
         speaker = {'kind': 'coach'}
-    try:
-        with tts.capture_usage(lambda event: record_usage(event, cid)):
-            audio, mime = tts.cached(cfg, text, speaker, config.DATA / 'tts-cache')
-    except tts.TTSError as err:
-        raise ApiError(str(err), 502)
+    # Provider failures (tts.TTSError, a core.errors.UpstreamError) are turned
+    # into HTTP responses by api/errors.py with their own status and code.
+    with tts.capture_usage(lambda event: record_usage(event, cid)):
+        audio, mime = tts.cached(cfg, text, speaker, config.DATA / 'tts-cache')
     return audio, mime, cid
 
 
 def list_voices(cfg=None):
-    try:
-        return tts.list_voices(cfg or load_config())
-    except tts.TTSError as err:
-        raise ApiError(str(err), 502)
+    return tts.list_voices(cfg or load_config())

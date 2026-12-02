@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { LuCheck, LuDownload, LuPalette, LuPlay, LuUpload, LuWandSparkles } from 'react-icons/lu';
-import { api, invalidate } from '../lib/api.js';
+import { api, invalidate, useQuery } from '../lib/api.js';
 import { useSettings } from '../lib/settings.js';
 import { Voice } from '../lib/voice.js';
 import { THEME_MODES, THEME_PRESETS } from '../lib/theme.js';
@@ -18,6 +18,49 @@ function AutoField({ name, value, onSave, ...rest }) {
   const [v, setV] = useState(value ?? '');
   useEffect(() => setV(value ?? ''), [value]);
   return <TextField {...rest} value={v} onChange={e => setV(e.target.value)} onBlur={() => { if (v !== (value ?? '')) onSave(v); }} />;
+}
+
+function RecordingsCard({ s, put }) {
+  const toast = useToast();
+  const { data, reload } = useQuery('/api/recordings');
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const mb = data ? (data.bytes / 1024 / 1024).toFixed(1) : '…';
+  const clear = async () => {
+    if (!confirming) { setConfirming(true); return; }
+    setBusy(true);
+    try {
+      const out = await api('/api/recordings/clear', {});
+      toast(`已删除 ${out.deleted} 条录音`);
+      invalidate('/api/conversations/');
+      reload();
+    } catch (err) { toast(err.message, { tone: 'warn' }); }
+    finally { setBusy(false); setConfirming(false); }
+  };
+  return (
+    <div className="settings-card">
+      <h3>录音</h3>
+      <p className="muted small">
+        语音练习时每句话的录音只存在本机，用来回放。删除录音不会影响语速、停顿等统计。
+        现在共有 {data ? data.count : '…'} 条，约 {mb} MB。
+      </p>
+      <div className="form-grid">
+        <Select label="录音保留" value={s.recording_retention_days ?? 0}
+          onChange={v => put({ recording_retention_days: Number(v) })}
+          options={[
+            { value: 0, label: '一直保留' }, { value: 7, label: '7 天' }, { value: 30, label: '30 天' },
+            { value: 90, label: '90 天' }, { value: 365, label: '1 年' },
+          ]} />
+      </div>
+      <p className="muted small">超过保留期限的录音会在下次启动 Parley 或保存新录音时自动删除。</p>
+      <div className="row gap-sm wrap">
+        <Button onClick={clear} disabled={busy || !data?.count}>
+          {confirming ? '再点一次，确认清空' : '清空全部录音'}
+        </Button>
+        {confirming && <Button onClick={() => setConfirming(false)}>取消</Button>}
+      </div>
+    </div>
+  );
 }
 
 function RestoreBackup() {
@@ -144,6 +187,7 @@ export default function Settings({ tab }) {
                 <RestoreBackup />
               </div>
             </div>
+            <RecordingsCard s={s} put={put} />
             <div className="settings-card">
               <h3>首次引导</h3>
               <p className="muted small">重新走一遍接入模型和填写个人情况的引导。</p>
@@ -208,7 +252,7 @@ function ModelTab({ s, put }) {
       )}
       <div className="settings-card">
         <h3>成本预算</h3>
-        <p className="muted small">按已定价的文本和语音调用计算。0 表示不限制；达到提醒比例后，用量页会标出提示。</p>
+        <p className="muted small">按已定价的文本和语音调用计算。0 表示不限制；达到提醒比例后，用量页会标出提示；打开“超出预算后停止”后，超出预算会暂停付费调用。</p>
         <div className="form-grid">
           <AutoField type="number" min="0" step="0.01" label="每日预算（元）" value={s.budget_daily}
             onSave={v => put({ budget_daily: v })} placeholder="0 = 不限制" />
@@ -217,6 +261,8 @@ function ModelTab({ s, put }) {
           <Select label="提醒比例" value={s.budget_alert_pct} onChange={v => put({ budget_alert_pct: v })}
             options={[50, 70, 80, 90, 100].map(n => ({ value: n, label: `${n}%` }))} />
         </div>
+        <Switch checked={!!s.budget_hard_stop} onChange={v => put({ budget_hard_stop: v })} label="超出预算后停止"
+          description="达到每日或每月预算后，暂停调用付费的模型和语音，到第二天或下个月自动恢复，也可以调高预算。演示模式和已缓存的语音不受影响。" />
       </div>
     </>
   );

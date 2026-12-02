@@ -204,7 +204,7 @@ class FsrsScheduleTest(ApiTestCase):
 
     def test_initial_intervals_and_all_rating_previews(self):
         item = self.add_word('deadline')
-        preview = item['fsrs']['preview']
+        preview = item['preview']
         self.assertEqual(set(preview), {'again', 'hard', 'good', 'easy'})
         self.assertEqual(preview['again']['interval_days'], 0)
         self.assertIn('T', preview['again']['due'])

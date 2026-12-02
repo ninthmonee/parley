@@ -27,7 +27,9 @@ def main(argv=None):
             parser.error('reset-password 需要用户名')
         reset_password(args.username)
         return 0
-    uvicorn.run('parley.main:app', host=args.host, port=args.port, reload=args.reload)
+    # Parley logs one line per API request with its ID and timing (core.observability),
+    # so uvicorn's own access log would only duplicate it.
+    uvicorn.run('parley.main:app', host=args.host, port=args.port, reload=args.reload, access_log=False)
     return 0
 
 

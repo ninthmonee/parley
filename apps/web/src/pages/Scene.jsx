@@ -579,10 +579,20 @@ function UserLine({ m, conv }) {
 
 function SpeechMeta({ speech }) {
   const seconds = Math.max(0.1, Number(speech.duration_ms || 0) / 1000);
+  const [deleted, setDeleted] = useState(!speech.audio_url);
+  const remove = async () => {
+    try { await api(`/api/speech/${speech.id}/delete`, {}); setDeleted(true); invalidate('/api/recordings'); }
+    catch { /* keep the player; the next load shows the real state */ }
+  };
   return (
     <div className="speech-meta">
-      <audio className="speech-audio" controls preload="none" src={speech.audio_url}
-        aria-label="回放这次录音" />
+      {deleted
+        ? <span className="muted">录音已删除</span>
+        : <>
+            <audio className="speech-audio" controls preload="none" src={speech.audio_url}
+              aria-label="回放这次录音" />
+            <button type="button" className="linklike small" onClick={remove}>删除录音</button>
+          </>}
       <span>{speech.wpm ? `${speech.wpm} wpm` : '语速 —'}</span>
       <span>{seconds.toFixed(1)} 秒</span>
       {speech.pauses > 0 && <span>停顿 {speech.pauses}</span>}

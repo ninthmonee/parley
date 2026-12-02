@@ -203,6 +203,12 @@ def update_config(data):
             )
         except (TypeError, ValueError):
             cfg['fsrs_target_retention'] = 0.9
+        cfg['budget_hard_stop'] = bool(cfg.get('budget_hard_stop'))
+        try:
+            days = int(cfg.get('recording_retention_days') or 0)
+        except (TypeError, ValueError):
+            days = 0
+        cfg['recording_retention_days'] = days if days in config.RETENTION_CHOICES else 0
         for key in ('budget_daily', 'budget_monthly'):
             raw = str(cfg.get(key) or '').strip()
             if not raw:

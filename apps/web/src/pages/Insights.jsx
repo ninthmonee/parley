@@ -94,7 +94,7 @@ export default function Insights() {
         </div>
       </div>
       <p className="progress-activity muted small">
-        连续 {s.streak} 天 · 共完成 {s.sessions?.length || 0} 场 · 说出 {n(s.words).toLocaleString()} 词 · 复习 {s.reviewed || 0} 次
+        连续 {s.streak} 天 · 共完成 {s.sessions_total ?? s.sessions?.length ?? 0} 场 · 说出 {n(s.words).toLocaleString()} 词 · 复习 {s.reviewed || 0} 次
       </p>
 
       <section className="weekly-report">

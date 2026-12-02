@@ -7,7 +7,11 @@ export async function api(path, body) {
   catch { throw new Error('连不上 Parley 服务。请确认终端里的 ./parley dev 或 ./parley start 还在运行。'); }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.auth) signedOut();
-  if (!res.ok) throw new Error(data.error || `请求失败（${res.status}）`);
+  if (!res.ok) {
+    const id = res.headers.get('x-request-id');
+    const fallback = `请求失败（${res.status}${res.status >= 500 && id ? `，编号 ${id}` : ''}）`;
+    throw new Error(data.error || fallback);
+  }
   return data;
 }
 

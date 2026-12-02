@@ -52,6 +52,7 @@ from .fsrs import (  # noqa: F401
     target_retention,
 )
 from .cards import (  # noqa: F401
+    attach_review,
     _accepted_values,
     _best_meaning_result,
     _cloze,

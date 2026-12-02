@@ -452,18 +452,27 @@ def review_meta(item, target=0.9):
             'cloze': '第 3 步 · 去提示',
         }.get(phase),
         'preview': preview,
-        'ratings': preview,
     }
+
+
+def attach_review(item, target=0.9):
+    """Add what the client needs to show and rate one card, each exactly once.
+
+    ``review``: the card itself (mode, prompt, reference, hints); ``preview``:
+    the next due date for each of the four ratings; ``fsrs``: the scheduling
+    state. These used to be repeated in four nested copies, which made every
+    item about 11 KB instead of 3 KB.
+    """
+    meta = review_meta(item, target=target)
+    item['preview'] = meta.pop('preview')
+    item['review'] = meta
+    info = fsrs_info(item)
+    info.pop('preview', None)
+    item['fsrs'] = info
+    item['interval_days'] = info['interval_days']
+    return item
 
 
 def _with_target(item, target):
     """Recompute previews with the active FSRS target retention."""
-    meta = review_meta(item, target=target)
-    item['review'] = meta
-    item['review_preview'] = {**meta, **meta['preview']}
-    item['preview'] = meta['preview']
-    info = fsrs_info(item)
-    info['preview'] = meta['preview']
-    item['fsrs'] = info
-    item['interval_days'] = info['interval_days']
-    return item
+    return attach_review(item, target)

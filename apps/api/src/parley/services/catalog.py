@@ -123,14 +123,7 @@ def item_row(row):
     item['elapsed_days'] = int(item.get('elapsed_days') or 0)
     item['scheduled_days'] = int(item.get('scheduled_days') or 0)
 
-    meta = review.review_meta(item)
-    item['review'] = meta
-    item['review_preview'] = {**meta, **meta['preview']}
-    item['preview'] = meta['preview']
-    item['fsrs'] = review.fsrs_info(item)
-    item['fsrs']['preview'] = meta['preview']
-    item['interval_days'] = item['fsrs']['interval_days']
-    return item
+    return review.attach_review(item)
 
 
 def weak_types(db, days=21, limit=3):
@@ -174,7 +167,6 @@ def today_page(cfg):
         for s in scs:
             c = conv.get(s['id'])
             s['conversation'] = {'id': c['id'], 'status': c['status']} if c else None
-        st = stats.stats(db)
         learner_profile = learner.build_profile(db, cfg)
         studying = grammar_service.studying_topics(db)
         pick = (studying + grammar_service.recommended_topics(db))[:1]
@@ -194,7 +186,7 @@ def today_page(cfg):
             }
         return {
             'date': day, 'scenarios': scs, 'due': len(review.due_items(db, 200)),
-            'streak': st['streak'], 'grammar': grammar_pick, 'series': series_brief,
+            'streak': stats.practice_streak(db), 'grammar': grammar_pick, 'series': series_brief,
             'challenges': series.challenges(db), 'provider': cfg['provider'],
             'profile_set': any(cfg['profile'].values()), 'level': cfg['level'],
             'learner_profile': learner_profile,

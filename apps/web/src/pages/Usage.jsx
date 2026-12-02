@@ -172,7 +172,7 @@ function BudgetCard({ budget }) {
   return (
     <section className={cx('budget-card', (budget.daily_alert || budget.monthly_alert || budget.projected_over) && 'alert')}>
       <div className="budget-head">
-        <div><strong>成本预算</strong><span>已定价调用 · 提醒线 {budget.alert_pct}%</span></div>
+        <div><strong>成本预算</strong><span>已定价调用 · 提醒线 {budget.alert_pct}%{budget.hard_stop ? ' · 超出后停止' : ''}</span></div>
         <span className="muted small">本月预计 {fmtMoney(budget.projected_month)}</span>
       </div>
       <div className="budget-rows">
@@ -185,6 +185,9 @@ function BudgetCard({ budget }) {
           </div>
         ))}
       </div>
+      {budget.hard_stop && (budget.daily_over || budget.monthly_over) && (
+        <p>已暂停调用付费的模型和语音，{budget.monthly_over ? '下个月' : '明天'}自动恢复；也可以去<a className="linklike" href="#settings/model">设置</a>调高预算。</p>
+      )}
       {budget.projected_over && <p>按当前节奏，本月预计会超过预算。</p>}
     </section>
   );

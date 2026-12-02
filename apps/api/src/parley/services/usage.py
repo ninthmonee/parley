@@ -1,12 +1,13 @@
 """Model and speech usage events, attribution and summaries."""
 import json
-import os
 import re
 import sqlite3
 import threading
 from contextlib import contextmanager
 from datetime import timedelta
 
+from parley.core.errors import SpendGuard
+from parley.core.observability import fields, log, request_id
 from parley.core.settings import load_config
 from parley.db.connection import connect, init_db, now, today
 from parley.providers import llm, pricing
@@ -71,16 +72,17 @@ def record_usage(event, conversation_id=None, job_id=None):
                 db.execute(
                     '''INSERT INTO usage_events(kind, task, conversation_id, job_id, provider, model,
                        prompt_tokens, cached_tokens, completion_tokens, total_tokens, chars, cost, priced,
-                       estimated, latency_ms, status, attempts, created_at)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                       estimated, latency_ms, status, attempts, request_id, created_at)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                     (kind, str(event.get('task') or '')[:80], conversation_id, job_id,
                      str(event.get('provider') or '')[:60], str(event.get('model') or '')[:160],
                      prompt, cached, completion, total, chars, amount if priced else None, priced,
-                     1 if event.get('estimated') else 0, latency_ms, status, attempts, now()),
+                     1 if event.get('estimated') else 0, latency_ms, status, attempts,
+                     request_id(), now()),
                 )
-    except Exception as err:
-        if os.environ.get('PARLEY_LOG'):
-            print(f'[usage] {err}', flush=True)
+    except Exception:
+        # Never fail the user's request over bookkeeping, but do not lose it silently.
+        log.exception('usage not recorded ' + fields(id=request_id(), task=event.get('task')))
 
 
 @contextmanager
@@ -242,6 +244,32 @@ def conversation_usage(db, cid):
     return out
 
 
+def budget_refusal(cfg, kind):
+    """Why a paid call must not be made now, or None (see core.errors.SpendGuard).
+
+    Only applies when the user switched on ``budget_hard_stop``. Unpriced
+    calls cost nothing here, so a custom model without prices never trips it.
+    """
+    if not cfg.get('budget_hard_stop'):
+        return None
+    try:
+        with connect() as db:
+            budget = _budget_summary(db, cfg)
+    except sqlite3.Error:
+        return None  # never block practice because the ledger could not be read
+    what = '模型' if kind == 'llm' else '语音'
+    if budget['daily_over']:
+        return (f"今天的花费已达到每日预算（{budget['daily_spend']:.2f} / {budget['daily_limit']:.2f} 元），"
+                f"已暂停调用付费{what}。明天会自动恢复；也可以在设置里调高预算或关闭“超出预算后停止”。")
+    if budget['monthly_over']:
+        return (f"本月花费已达到每月预算（{budget['monthly_spend']:.2f} / {budget['monthly_limit']:.2f} 元），"
+                f"已暂停调用付费{what}。下个月会自动恢复；也可以在设置里调高预算或关闭“超出预算后停止”。")
+    return None
+
+
+SpendGuard.check = budget_refusal
+
+
 def _budget_summary(db, cfg=None):
     cfg = cfg if isinstance(cfg, dict) else load_config()
     day = today()
@@ -296,6 +324,7 @@ def _budget_summary(db, cfg=None):
         'monthly_pct': monthly_pct,
         'daily_over': daily_limit > 0 and daily_spend >= daily_limit,
         'monthly_over': monthly_limit > 0 and monthly_spend >= monthly_limit,
+        'hard_stop': bool(cfg.get('budget_hard_stop')),
         'daily_alert': daily_pct is not None and daily_pct >= alert_pct,
         'monthly_alert': monthly_pct is not None and monthly_pct >= alert_pct,
         'projected_month': projected_month,

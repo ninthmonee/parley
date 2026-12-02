@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-from parley.core.errors import UpstreamError
+from parley.core.errors import SpendGuard, UpstreamError
 
 from .llm import ssl_context
 
@@ -67,6 +67,13 @@ TAG = re.compile(r'\[(?:[a-z][a-z \-]{1,24})\]\s*', re.I)
 
 class TTSError(UpstreamError):
     pass
+
+
+class TTSBudgetExceeded(TTSError):
+    """Refused before calling the provider: the account's budget is used up."""
+
+    status = 402
+    code = 'budget_exceeded'
 
 
 _usage_sink = ContextVar('parley_tts_usage_sink', default=None)
@@ -173,6 +180,9 @@ def synthesize(cfg, text, speaker):
     provider = cfg.get('tts_provider', 'browser')
     if provider == 'browser':
         raise TTSError('当前使用浏览器自带语音。')
+    message = SpendGuard.refusal(cfg, 'tts')
+    if message:
+        raise TTSBudgetExceeded(message)
     rate = float(cfg.get('rate') or 1.0)
     model = (cfg.get('tts_model') or '').strip()
     voice = pick_voice(cfg, speaker)

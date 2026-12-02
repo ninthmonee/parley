@@ -19,7 +19,7 @@ def _auth_required(request: Request, exc: AuthRequired) -> JSONResponse:
 
 
 def _upstream_error(request: Request, exc: UpstreamError) -> JSONResponse:
-    return JSONResponse(status_code=502, content={'error': str(exc)})
+    return JSONResponse(status_code=exc.status, content={'error': str(exc), 'code': exc.code})
 
 
 def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

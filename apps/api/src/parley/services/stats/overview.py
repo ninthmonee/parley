@@ -28,17 +28,34 @@ def streak(days_set):
     return n
 
 
+# The progress page charts the latest sessions; the full history can run to
+# thousands of rows, so only these are sent (with ``sessions_total``).
+RECENT_SESSIONS = 20
+
+
+def practice_streak(db):
+    """Consecutive practice days up to today (or yesterday)."""
+    return streak({
+        r['d'] for r in db.execute(
+            "SELECT DISTINCT substr(created_at,1,10) d FROM messages WHERE role='user'"
+        )
+    })
+
+
 def stats(db):
     active = {
         r['d'] for r in db.execute(
             "SELECT DISTINCT substr(created_at,1,10) d FROM messages WHERE role='user'"
         )
     }
+    sessions_total = db.execute(
+        'SELECT COUNT(*) FROM debriefs d JOIN conversations c ON c.id=d.conversation_id'
+    ).fetchone()[0]
     rows = db.execute(
         '''SELECT d.data, d.created_at, c.id cid, s.data sdata FROM debriefs d
            JOIN conversations c ON c.id=d.conversation_id JOIN scenarios s ON s.id=c.scenario_id
-           ORDER BY d.created_at'''
-    ).fetchall()
+           ORDER BY d.created_at DESC, d.id DESC LIMIT ?''', (RECENT_SESSIONS,)
+    ).fetchall()[::-1]
     sessions = []
     for r in rows:
         dd = json.loads(r['data'])
@@ -71,7 +88,8 @@ def stats(db):
             session['conversation_id'], _empty_speech()
         )
     return {
-        'streak': streak(active), 'days': len(active), 'sessions': sessions, 'errors': errors,
+        'streak': streak(active), 'days': len(active), 'sessions': sessions,
+        'sessions_total': sessions_total, 'errors': errors,
         'words': words, 'reviewed': reviewed, 'transfer': transfer_stats(db),
         'speech_by_conversation': [
             {'conversation_id': cid, **summary}

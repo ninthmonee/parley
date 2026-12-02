@@ -65,6 +65,21 @@ def upload_speech(message_id: int, payload: Optional[SpeechUpload] = None,
     return speech.save_speech(message_id, data)
 
 
+@router.get('/api/recordings')
+def recordings(user: dict = Depends(require_user)):
+    return speech.recordings_summary()
+
+
+@router.post('/api/recordings/clear')
+def clear_recordings(user: dict = Depends(require_user)):
+    return speech.clear_recordings()
+
+
+@router.post('/api/speech/{speech_id}/delete')
+def delete_recording(speech_id: int, user: dict = Depends(require_user)):
+    return speech.delete_recording(speech_id)
+
+
 @router.get('/api/speech/{speech_id}/audio')
 def speech_audio(speech_id: int, user: dict = Depends(require_user)):
     path, mime = speech.audio_file(speech_id)

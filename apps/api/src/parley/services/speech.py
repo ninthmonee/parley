@@ -14,10 +14,14 @@ import re
 import uuid
 from pathlib import Path
 
+from datetime import datetime, timedelta
+
 from parley.core import config
-from parley.core.context import current_user, user_dir
+from parley.core.context import current_user, reset_user, set_user, user_dir
 from parley.core.errors import ApiError
-from parley.db.connection import connect, now
+from parley.core.observability import fields, log
+from parley.core.settings import load_config
+from parley.db.connection import accounts, connect, now
 
 MAX_AUDIO_BYTES = 8 * 1024 * 1024
 MAX_TRANSCRIPT = 4000
@@ -91,7 +95,8 @@ def speech_view(row):
         'pauses': int(row['pauses'] or 0),
         'fillers': int(row['fillers'] or 0),
         'created_at': row['created_at'],
-        'audio_url': f"/api/speech/{row['id']}/audio",
+        # Stats stay after the audio is deleted (trends use them); playback does not.
+        'audio_url': f"/api/speech/{row['id']}/audio" if row['audio_path'] else None,
     }
 
 
@@ -145,7 +150,9 @@ def save_speech(message_id, payload):
         row = db.execute(
             'SELECT * FROM speech_attempts WHERE message_id=?', (message_id,)
         ).fetchone()
-        return speech_view(row)
+        view = speech_view(row)
+    purge_expired()
+    return view
 
 
 def audio_file(speech_id):
@@ -155,8 +162,104 @@ def audio_file(speech_id):
         ).fetchone()
     if not row:
         raise ApiError('录音不存在', 404)
+    if not row['audio_path']:
+        raise ApiError('这条录音已删除', 404)
     folder = _speech_dir().resolve()
     path = (folder / row['audio_path']).resolve()
     if folder not in path.parents or not path.is_file():
         raise ApiError('录音不存在', 404)
     return path, row['mime']
+
+
+# -- retention and deletion -------------------------------------------------
+# Deleting a recording removes the audio file and clears ``audio_path``; the
+# row and its speaking stats (words, wpm, pauses) stay for progress trends.
+
+def _remove_audio(db, rows):
+    folder = _speech_dir().resolve()
+    removed = 0
+    for row in rows:
+        if row['audio_path']:
+            path = (folder / row['audio_path']).resolve()
+            if folder in path.parents:
+                path.unlink(missing_ok=True)
+                removed += 1
+        db.execute("UPDATE speech_attempts SET audio_path='' WHERE id=?", (row['id'],))
+    return removed
+
+
+def recordings_summary():
+    cfg = load_config()
+    folder = _speech_dir()
+    with connect() as db:
+        rows = db.execute(
+            "SELECT audio_path FROM speech_attempts WHERE audio_path<>''"
+        ).fetchall()
+    size = 0
+    for row in rows:
+        try:
+            size += (folder / row['audio_path']).stat().st_size
+        except OSError:
+            pass
+    return {'count': len(rows), 'bytes': size,
+            'retention_days': int(cfg.get('recording_retention_days') or 0)}
+
+
+def delete_recording(speech_id):
+    with connect() as db:
+        row = db.execute(
+            'SELECT id, audio_path FROM speech_attempts WHERE id=?', (int(speech_id or 0),)
+        ).fetchone()
+        if not row:
+            raise ApiError('录音不存在', 404)
+        _remove_audio(db, [row])
+    return {'deleted': True}
+
+
+def clear_recordings():
+    """Delete every recording of this account, including stray files on disk."""
+    with connect() as db:
+        rows = db.execute(
+            "SELECT id, audio_path FROM speech_attempts WHERE audio_path<>''"
+        ).fetchall()
+        removed = _remove_audio(db, rows)
+    folder = _speech_dir()
+    if folder.is_dir():
+        for path in folder.iterdir():  # files left by an interrupted upload
+            if path.is_file() and path.suffix in {*_AUDIO_TYPES.values(), '.tmp'}:
+                path.unlink(missing_ok=True)
+    return {'deleted': removed}
+
+
+def purge_expired(retention_days=None):
+    """Delete recordings older than the account's retention setting."""
+    if retention_days is None:
+        retention_days = int(load_config().get('recording_retention_days') or 0)
+    if retention_days <= 0:
+        return 0
+    cutoff = (datetime.now() - timedelta(days=retention_days)).isoformat(timespec='seconds')
+    with connect() as db:
+        rows = db.execute(
+            "SELECT id, audio_path FROM speech_attempts WHERE audio_path<>'' AND created_at<?",
+            (cutoff,),
+        ).fetchall()
+        return _remove_audio(db, rows)
+
+
+def purge_all_accounts():
+    """Apply every account's retention setting (run at startup)."""
+    with accounts() as db:
+        users = [dict(row) for row in db.execute('SELECT id, username FROM users')]
+    total = 0
+    for user in users:
+        token = set_user(user)
+        try:
+            if (user_dir(user) / 'parley.sqlite3').exists():
+                total += purge_expired()
+        except Exception:
+            log.exception('recording purge failed ' + fields(user=user['id']))
+        finally:
+            reset_user(token)
+    if total:
+        log.info('recordings purged ' + fields(count=total))
+    return total
