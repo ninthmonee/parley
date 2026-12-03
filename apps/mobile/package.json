@@ -9,9 +9,9 @@
     "build:web": "npm run build:mobile -w @parley/web",
     "sync": "npm run build:web && cap sync android",
     "open": "cap open android",
-    "run": "npm run sync && cap run android",
-    "apk": "npm run sync && cd android && ./gradlew assembleDebug",
-    "apk:release": "npm run sync && cd android && ./gradlew assembleRelease",
+    "run": "npm run sync && sh scripts/gradle.sh --exec npx cap run android",
+    "apk": "npm run sync && sh scripts/gradle.sh assembleDebug",
+    "apk:release": "npm run sync && sh scripts/gradle.sh assembleRelease",
     "assets": "node scripts/make-assets.mjs && capacitor-assets generate --android --iconBackgroundColor '#23408E' --iconBackgroundColorDark '#23408E' --splashBackgroundColor '#F3F4F1' --splashBackgroundColorDark '#11151D'",
     "e2e": "node e2e/smoke.mjs",
     "e2e:device": "node e2e/device.mjs"

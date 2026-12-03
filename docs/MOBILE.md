@@ -43,7 +43,7 @@ npm run assets     # 重新生成图标和启动图
 npm run open       # 用 Android Studio 打开工程
 ```
 
-构建 Android 需要 JDK 21 和 Android SDK（compileSdk 37）。Gradle 找不到时设置：
+构建 Android 需要 JDK 21+ 和 Android SDK（compileSdk 37）。`npm run mobile:apk` 会自动找到电脑上的 JDK 21（Android Studio 自带的也可以），一般不用手动设置；找不到时设置：
 
 ```sh
 export JAVA_HOME=~/Library/Java/JavaVirtualMachines/jbr-21.0.11/Contents/Home
