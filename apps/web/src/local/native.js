@@ -4,7 +4,7 @@
  * and speech recogniser (Android's WebView has neither), app lifecycle and
  * sharing files.
  */
-import { SystemBars, SystemBarsStyle } from '@capacitor/core';
+import { registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
@@ -16,6 +16,9 @@ import { TextToSpeech } from '@capacitor-community/text-to-speech';
 import { NATIVE, PLATFORM } from './mode.js';
 
 const safe = promise => Promise.resolve(promise).catch(() => {});
+
+/* Native helper in MainActivity: paints the window behind the system bars. */
+const WindowColor = registerPlugin('WindowColor');
 
 /* ---------- haptics */
 export const haptic = {
@@ -48,14 +51,23 @@ function luminance(color) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+function toHex(color) {
+  const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/.exec(color || '');
+  if (!m) return null;
+  return '#' + m.slice(1, 4).map(v => Math.round(Number(v)).toString(16).padStart(2, '0')).join('');
+}
+
 function installSystemBars() {
   let last = '';
   const apply = () => {
     const bg = getComputedStyle(document.body).backgroundColor;
     const style = luminance(bg) < 0.35 ? SystemBarsStyle.Dark : SystemBarsStyle.Light;
-    if (style === last) return;
-    last = style;
+    const hex = toHex(bg);
+    const key = style + hex;
+    if (key === last) return;
+    last = key;
     safe(SystemBars.setStyle({ style }));
+    if (hex) safe(WindowColor.set({ color: hex }));
   };
   apply();
   new MutationObserver(() => requestAnimationFrame(apply))

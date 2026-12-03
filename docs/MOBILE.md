@@ -38,6 +38,7 @@ APK 在 `apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk`。
 
 ```sh
 npm run e2e        # 用电脑上的 Chrome 以手机尺寸跑一遍端到端检查，截图在 e2e/shots/
+npm run e2e:device # 在连接的手机或模拟器上安装 APK，驱动真实 WebView 检查原生功能，截图在 e2e/device-shots/
 npm run assets     # 重新生成图标和启动图
 npm run open       # 用 Android Studio 打开工程
 ```
@@ -58,3 +59,12 @@ export ANDROID_HOME=~/Library/Android/sdk
 ## 发布版本
 
 正式发布需要签名。在 `apps/mobile/android` 里按 Android 官方文档创建 keystore，并在 `app/build.gradle` 配置 `signingConfigs`，然后运行 `npm run apk:release -w @parley/mobile`。keystore 和密码不要提交到仓库。
+
+## 模拟器
+
+```sh
+ANDROID_HOME=~/Library/Android/sdk
+$ANDROID_HOME/emulator/emulator -avd parley_pixel          # Android 16，Google Play 镜像
+```
+
+`parley_pixel` 用 `system-images;android-36;google_apis_playstore;arm64-v8a` 创建，自带 Google 语音服务，可以测试系统语音识别。
