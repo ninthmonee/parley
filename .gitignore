@@ -31,3 +31,4 @@ __pycache__/
 *.log
 Claude outputs/
 .sync/
+apps/web/dist-mobile/

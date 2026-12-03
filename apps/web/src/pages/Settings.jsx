@@ -3,6 +3,8 @@ import { motion } from 'motion/react';
 import { LuCheck, LuDownload, LuPalette, LuPlay, LuUpload, LuWandSparkles } from 'react-icons/lu';
 import { api, invalidate, useQuery } from '../lib/api.js';
 import { useSettings } from '../lib/settings.js';
+import { LOCAL, NATIVE } from '../local/mode.js';
+import { exportBackup } from '../local/media.js';
 import { Voice } from '../lib/voice.js';
 import { THEME_MODES, THEME_PRESETS } from '../lib/theme.js';
 import { Button, LinkButton, PageHead, Segmented, Select, Spinner, Switch, Tabs, TextField, useToast } from '@parley/ui';
@@ -11,7 +13,7 @@ import { useAuth } from '../lib/auth.js';
 import { cx, go } from '../lib/util.jsx';
 import '../styles/cost.css';
 
-const TABS = [['model', '模型'], ['voice', '语音'], ['appearance', '外观'], ['practice', '练习'], ['me', '关于你'], ['data', '账户与数据']];
+const TABS = [['model', '模型'], ['voice', '语音'], ['appearance', '外观'], ['practice', '练习'], ['me', '关于你'], ['data', LOCAL ? '数据' : '账户与数据']];
 
 /* Text input that saves when it loses focus. */
 function AutoField({ name, value, onSave, ...rest }) {
@@ -120,7 +122,7 @@ export default function Settings({ tab }) {
 
   return (
     <div className="page" style={{ maxWidth: 920 }}>
-      <PageHead title="设置" sub="所有内容只保存在你的电脑上。改动会自动保存。">
+      <PageHead title="设置" sub={`所有内容只保存在${LOCAL ? '这台设备' : '你的电脑'}上。改动会自动保存。`}>
         <span className={cx('save-state', saved)}>{saved === 'saving' ? <><Spinner /> 保存中</> : saved === 'ok' ? <><LuCheck /> 已保存</> : null}</span>
       </PageHead>
       <Tabs label="设置分类" value={cur} onChange={k => go('#settings/' + k)} items={TABS} />
@@ -178,12 +180,16 @@ export default function Settings({ tab }) {
             </div>
           </>}
           {cur === 'data' && <>
-            <AccountCard />
+            {!LOCAL && <AccountCard />}
             <div className="settings-card">
               <h3>备份</h3>
-              <p className="muted small">你的练习记录保存在项目的 data/users 文件夹里，每个账户一个子文件夹。下载的是当前账户的数据。</p>
+              <p className="muted small">{LOCAL
+                ? '你的练习记录只保存在这台设备上。导出的备份文件和电脑版通用，可以在电脑版的“恢复备份”里导入，反之亦然。'
+                : '你的练习记录保存在项目的 data/users 文件夹里，每个账户一个子文件夹。下载的是当前账户的数据。'}</p>
               <div className="row gap-sm wrap">
-                <LinkButton href="/api/backup" download icon={<LuDownload />}>下载数据备份</LinkButton>
+                {LOCAL
+                  ? <Button icon={<LuDownload />} onClick={() => exportBackup().catch(e => toast(e.message, { tone: 'warn' }))}>{NATIVE ? '导出数据备份' : '下载数据备份'}</Button>
+                  : <LinkButton href="/api/backup" download icon={<LuDownload />}>下载数据备份</LinkButton>}
                 <RestoreBackup />
               </div>
             </div>

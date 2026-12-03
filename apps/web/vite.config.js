@@ -3,8 +3,12 @@ import react from '@vitejs/plugin-react';
 
 const apiPort = process.env.PARLEY_API_PORT || '8780';
 
-export default defineConfig({
+// `--mode mobile` builds the phone app: the back end runs in the page
+// (src/local), SQLite in a worker, output in dist-mobile for Capacitor.
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
+  worker: { format: 'es' },
+  define: mode === 'mobile' ? { 'import.meta.env.VITE_PARLEY_LOCAL': JSON.stringify('1') } : {},
   server: {
     host: '127.0.0.1',
     port: Number(process.env.PARLEY_WEB_PORT || 5173),
@@ -18,10 +22,11 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
-    exclude: ['@parley/ui', '@parley/theme'],
+    exclude: ['@parley/ui', '@parley/theme', '@parley/local-api', '@sqlite.org/sqlite-wasm'],
   },
   build: {
-    outDir: 'dist',
+    outDir: mode === 'mobile' ? 'dist-mobile' : 'dist',
+    target: mode === 'mobile' ? ['chrome111', 'safari16.4'] : 'modules',
     emptyOutDir: true,
     sourcemap: !!process.env.PARLEY_DEBUG,
     rollupOptions: {
@@ -47,4 +52,4 @@ export default defineConfig({
     },
     chunkSizeWarningLimit: 700,
   },
-});
+}));

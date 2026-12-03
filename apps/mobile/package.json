@@ -1,0 +1,36 @@
+{
+  "name": "@parley/mobile",
+  "private": true,
+  "license": "MIT",
+  "author": "Tianye (ninthmonee)",
+  "type": "module",
+  "description": "Parley for Android (and later iOS): the web app plus the whole back end, running on the phone.",
+  "scripts": {
+    "build:web": "npm run build:mobile -w @parley/web",
+    "sync": "npm run build:web && cap sync android",
+    "open": "cap open android",
+    "run": "npm run sync && cap run android",
+    "apk": "npm run sync && cd android && ./gradlew assembleDebug",
+    "apk:release": "npm run sync && cd android && ./gradlew assembleRelease",
+    "assets": "node scripts/make-assets.mjs && capacitor-assets generate --android --iconBackgroundColor '#23408E' --iconBackgroundColorDark '#23408E' --splashBackgroundColor '#F3F4F1' --splashBackgroundColorDark '#11151D'",
+    "e2e": "node e2e/smoke.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/keyboard": "^9.0.0",
+    "@capacitor/preferences": "^9.0.2",
+    "@capacitor/share": "^9.0.2",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capacitor-community/speech-recognition": "^8.0.0",
+    "@capacitor-community/text-to-speech": "^8.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.0.0",
+    "puppeteer-core": "^24.0.0"
+  }
+}

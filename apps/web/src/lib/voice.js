@@ -14,6 +14,10 @@ const notify = () => subs.forEach(f => f());
 export const Voice = {
   voices: [], queue: [], cache: new Map(), audio: null, playing: false, gen: 0, warned: false, fast: false, onDone: null,
   onError: null,
+  // Set on the phone: the system voice (Android's WebView has no speechSynthesis).
+  nativeSay: null, nativeStop: null,
+  // False when the speech recogniser needs the microphone to itself (phones).
+  recordWhileDictating: true,
   load() {
     if (!('speechSynthesis' in window)) return;
     const pick = () => { this.voices = speechSynthesis.getVoices().filter(v => v.lang.startsWith('en')); };
@@ -81,6 +85,13 @@ export const Voice = {
     }
   },
   browserSay(text, done) {
+    if (this.nativeSay && text) {
+      const gen = this.gen;
+      this.nativeSay(text, (Number(settings.rate) || 1) * (this.fast ? 1.1 : 1))
+        .catch(() => {})
+        .then(() => { if (gen === this.gen) done(); });
+      return;
+    }
     if (!('speechSynthesis' in window) || !text) return done();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'en-US';
@@ -97,6 +108,7 @@ export const Voice = {
     this.gen++; this.queue = []; this.playing = false; this.onDone = null;
     if (this.audio) { this.audio.pause(); this.audio = null; }
     if ('speechSynthesis' in window) speechSynthesis.cancel();
+    if (this.nativeStop) this.nativeStop();
     if (state.speaking) { state.speaking = null; notify(); }
   },
   Rec: typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null,

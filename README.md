@@ -22,6 +22,14 @@ npm install
 
 然后打开 http://127.0.0.1:8780 。端口被占用时运行 `./parley start --port 8790`。
 
+## 手机版
+
+`apps/mobile` 是全本地运行的 Android App（之后加 iOS）：后端在手机里运行，数据只存在手机上，备份文件和电脑版通用。构建方法见 [docs/MOBILE.md](docs/MOBILE.md)。
+
+```sh
+npm run mobile:apk     # 生成 Android 安装包
+```
+
 ### 开发模式：前后端一起热更新
 
 第一次开发前安装工作区依赖：

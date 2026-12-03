@@ -1,0 +1,34 @@
+/* The phone app (html.native, set by src/local/native.js): touch-first details. */
+html.native { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+html.native body { overscroll-behavior-y: none; }
+html.native ::-webkit-scrollbar { width: 0; height: 0; }
+
+/* Chrome of the app is not text to select; content still is. */
+html.native .tabbar, html.native .masthead, html.native button, html.native .btn, html.native .icon-btn,
+html.native .tabs-pill, html.native .segmented, html.native .rate, html.native .stage-top, html.native .dock {
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+
+/* No hover on touch: give presses an immediate, subtle response instead. */
+html.native button, html.native .btn, html.native .icon-btn, html.native .tabbar a, html.native .card-link,
+html.native a.row-link, html.native .main-task-cta { transition: transform .12s ease, opacity .12s ease; }
+html.native button:active:not(:disabled), html.native .btn:active, html.native .icon-btn:active,
+html.native .tabbar a:active { transform: scale(.96); opacity: .86; }
+html.native .mic-big:active:not(:disabled) { transform: scale(.94); }
+
+/* Tap targets at least 44px on the bars. */
+html.native .tabbar a { min-height: 48px; }
+html.native .masthead .icon-btn { min-width: 44px; min-height: 44px; }
+
+/* Keyboard hints and desktop shortcuts mean nothing on a phone. */
+html.native kbd, html.native .kbd, html.native .palette-trigger kbd { display: none !important; }
+
+/* ---------- phone layout fixes (all platforms) */
+.tabs .tab { white-space: nowrap; flex: none; }
+@media (max-width: 760px) {
+  .page-head { padding-bottom: 20px; margin-bottom: 24px; }
+  .page-head-side:has(> .save-state:empty) { display: none; }
+  .tabs-underline { margin-left: -18px; margin-right: -18px; padding: 0 18px; }
+  .stage-top .stage-title { min-width: 0; max-width: 42vw; }
+  .stage-top .stage-title span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

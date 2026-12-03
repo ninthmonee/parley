@@ -154,7 +154,7 @@ route('GET', '/api/speech/{id}/audio', async ({ params }) => {
 });
 route('POST', '/api/messages/{id}/translate', async ({ params }) => conversations.translateMessage(await cfg(), pathInt(params.id, 'message_id')));
 route('POST', '/api/lookup', async ({ body }) => conversations.lookup(await cfg(), asStr(body.text, B('text')) || '', asStr(body.context, B('context')) || ''));
-route('POST', '/api/conversations/{id}/say', async ({ params, body }) => {
+route('POST', '/api/conversations/{id}/say', async ({ params, body, request }) => {
   const cid = pathInt(params.id, 'conversation_id');
   let text = body.text ?? '';
   if (typeof text !== 'string') throw new ApiError('text 必须是文本');
@@ -162,22 +162,30 @@ route('POST', '/api/conversations/{id}/say', async ({ params, body }) => {
   if (!text) throw new ApiError('text 不能为空');
   const stream = await conversations.prepareStream(cid, slice(text, 0, 1500));
   const encoder = new TextEncoder();
+  let ended = false;
+  const finish = async () => { if (!ended) { ended = true; await stream.close(); } };
   const bodyStream = new ReadableStream({
+    start(controller) {
+      // The page stopped listening (left the scene): forget the half-finished turn.
+      request?.signal?.addEventListener?.('abort', () => {
+        finish().finally(() => { try { controller.error(new DOMException('The request was aborted.', 'AbortError')); } catch { /* closed */ } });
+      });
+    },
     async pull(controller) {
       try {
         const { value, done } = await stream.next();
         if (done) {
-          await stream.close();
+          await finish();
           controller.close();
           return;
         }
         controller.enqueue(encoder.encode('data: ' + JSON.stringify(value) + '\n\n'));
       } catch (err) {
-        await stream.close();
+        await finish();
         controller.error(err);
       }
     },
-    async cancel() { await stream.close(); },
+    async cancel() { await finish(); },
   });
   return new Response(bodyStream, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' } });
 });

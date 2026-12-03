@@ -41,6 +41,8 @@ def _client_calls():
         text = path.read_text('utf-8')
         for match in ANY.finditer(text):
             url = _normalise(match['path'], match['concat'])
+            if url == '/api':
+                continue  # a bare prefix check (the phone app routes /api/ in-page), not an endpoint
             calls.setdefault(url, set()).add(None)
         for match in API_CALL.finditer(text):
             url = _normalise(match['path'], match['concat'])

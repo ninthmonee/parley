@@ -1,4 +1,5 @@
 import './styles.css';
+import './styles/native.css';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Command } from 'cmdk';
@@ -13,6 +14,7 @@ import { Avatar, CelebrationHost, Kbd, LoadingPanel, Popover, Spinner, Toaster, 
 import { cx, go, useMobile } from './lib/util.jsx';
 import { SettingsCtx, useSettings } from './lib/settings.js';
 import { applyTheme, bootTheme } from './lib/theme.js';
+import { LOCAL, NATIVE } from './local/mode.js';
 
 bootTheme();
 
@@ -115,7 +117,7 @@ function Rail({ route, onPalette }) {
       </nav>
       <div className="rail-foot">
         <a href="#settings" className={cx('rail-settings', route.name === 'settings' && 'active')}><LuSettings aria-hidden="true" />设置</a>
-        <AccountChip />
+        {!LOCAL && <AccountChip />}
       </div>
     </aside>
   );
@@ -199,9 +201,11 @@ function CommandPalette({ open, onClose }) {
           <PaletteItem run={run} value="mix 综合练习 grammar drill" label="综合练习（8 题）" sub="Grammar mix" onSelect={() => go('#grammar/mix')} />
           <PaletteItem run={run} value="review 复习 热身" label="开始复习" onSelect={() => go('#review')} />
         </Command.Group>
-        <Command.Group heading="账户">
-          <PaletteItem run={run} value="logout 退出登录 sign out 切换账户" label="退出登录" onSelect={logout} />
-        </Command.Group>
+        {!LOCAL && (
+          <Command.Group heading="账户">
+            <PaletteItem run={run} value="logout 退出登录 sign out 切换账户" label="退出登录" onSelect={logout} />
+          </Command.Group>
+        )}
         {today?.scenarios?.length > 0 && (
           <Command.Group heading="今天的场景">
             {today.scenarios.map(s => <PaletteItem run={run} key={s.id} value={'scene ' + s.id + ' ' + s.title_zh + ' ' + s.title} label={s.title_zh} sub={s.title} onSelect={() => go('#today/' + s.id)} />)}
@@ -255,6 +259,12 @@ function Shell() {
     return () => { window.removeEventListener('keydown', on); window.removeEventListener('pointerdown', unlock); };
   }, []);
   useEffect(() => { invalidate('/api/review'); }, [route.name]);
+  useEffect(() => {
+    // Back from the background: the day may have changed and reviews come due.
+    const resume = () => invalidate('/api/today', '/api/review');
+    window.addEventListener('parley:resume', resume);
+    return () => window.removeEventListener('parley:resume', resume);
+  }, []);
   useEffect(() => { document.documentElement.dataset.mode = immersive ? 'stage' : 'paper'; }, [immersive]);
   // Today's scene preview is an overlay on the Today page, so it shouldn't re-animate the page.
   const pageKey = SAME_PAGE.has(route.name) ? route.name : route.name + (route.arg || '');
@@ -322,5 +332,24 @@ function App() {
   );
 }
 
-Voice.load();
-createRoot(document.getElementById('root')).render(<App />);
+/* The phone app (and `npm run dev:mobile`) runs the whole back end in the page first. */
+async function boot() {
+  if (LOCAL) {
+    try {
+      const { startLocal } = await import('./local/host.js');
+      await startLocal();
+    } catch (err) {
+      document.getElementById('root').innerHTML = `<div class="boot"><p>本地数据打不开：${String(err?.message || err)}</p></div>`;
+      if (NATIVE) import('./local/native.js').then(m => m.hideSplash());
+      return;
+    }
+  }
+  if (NATIVE) {
+    const native = await import('./local/native.js');
+    await native.setupNative(Voice);
+    requestAnimationFrame(() => requestAnimationFrame(native.hideSplash));
+  }
+  Voice.load();
+  createRoot(document.getElementById('root')).render(<App />);
+}
+boot();

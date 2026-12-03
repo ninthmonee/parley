@@ -145,33 +145,54 @@ const HINTS = {
   404: '地址或模型名不对。', 429: '请求太频繁或额度用尽，稍后再试。',
 };
 
-/** POST the body; resolves to a fetch Response with a 2xx status, or throws LLMError. */
-async function request(cfg, body, timeout) {
-  const headers = {
-    'Content-Type': 'application/json',
-    Accept: body.stream ? 'text/event-stream' : 'application/json',
-  };
+function requestHeaders(cfg, stream) {
+  const headers = { 'Content-Type': 'application/json', Accept: stream ? 'text/event-stream' : 'application/json' };
   const key = String(cfg.api_key || '').trim();
   if (key) headers.Authorization = 'Bearer ' + key;
   if (String(cfg.base_url || '').includes('openrouter.ai')) headers['X-Title'] = 'Parley';
+  return headers;
+}
+
+const httpError = (status, detail) => new LLMError(`模型服务返回 ${status}。${HINTS[status] ?? ''} ${slice(detail, 0, 400)}`.trim());
+const networkError = err => {
+  if (err?.name === 'AbortError') return new LLMError('模型服务响应超时。');
+  const out = new LLMError(`连不上模型服务：${err?.message || err}。请检查网络或 API 地址。`);
+  out.network = true;
+  return out;
+};
+
+/** POST a streaming body; resolves to a fetch Response with a 2xx status, or throws LLMError. */
+async function request(cfg, body, timeout) {
   const url = endpoint(cfg.base_url);
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout * 1000);
   let res;
   try {
-    res = await rt.http.fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctl.signal });
+    res = await rt.http.fetch(url, { method: 'POST', headers: requestHeaders(cfg, body.stream), body: JSON.stringify(body), signal: ctl.signal });
   } catch (err) {
     clearTimeout(timer);
-    if (err?.name === 'AbortError') throw new LLMError('模型服务响应超时。');
-    throw new LLMError(`连不上模型服务：${err?.message || err}。请检查网络或 API 地址。`);
+    throw networkError(err);
   }
   if (!res.ok) {
     clearTimeout(timer);
-    const detail = slice(await res.text().catch(() => ''), 0, 400);
-    throw new LLMError(`模型服务返回 ${res.status}。${HINTS[res.status] ?? ''} ${detail}`.trim());
+    throw httpError(res.status, await res.text().catch(() => ''));
   }
   res.stopTimer = () => clearTimeout(timer);
   return res;
+}
+
+/** POST a non-streaming body through rt.http.request (native on the phone: no CORS); resolves to the text. */
+async function requestText(cfg, body, timeout) {
+  const url = endpoint(cfg.base_url);
+  let res;
+  try {
+    res = await rt.http.request(url, { method: 'POST', headers: requestHeaders(cfg, false), body: JSON.stringify(body), timeout: timeout * 1000 });
+  } catch (err) {
+    throw networkError(err);
+  }
+  const text = new TextDecoder().decode(res.body);
+  if (res.status >= 400) throw httpError(res.status, text);
+  return text;
 }
 
 /** Full text of one completion. */
@@ -197,9 +218,7 @@ export async function complete(cfg, messages, {
   while (attempts < MAX_ATTEMPTS) {
     attempts += 1;
     try {
-      const res = await request(cfg, body, timeout);
-      const raw = await res.text();
-      res.stopTimer();
+      const raw = await requestText(cfg, body, timeout);
       try {
         payload = JSON.parse(raw);
       } catch {
@@ -293,6 +312,20 @@ export async function* stream(cfg, messages, {
       break;
     } catch (err) {
       if (!(err instanceof LLMError)) throw err;
+      if (err.network && rt.http.native) {
+        // The phone's web view could not stream from this provider (often CORS):
+        // ask once through the native layer and hand over the whole reply.
+        delete body.stream_options;
+        body.stream = false;
+        const raw = await requestText(cfg, body, timeout);
+        const payload = JSON.parse(raw);
+        const textValue = payload?.choices?.[0]?.message?.content || '';
+        await report(cfg, task, body.model, usage, {
+          usage: payload.usage, promptText: promptText(messages), completionText: textValue, attempts, latencyMs: elapsedMs(started),
+        });
+        if (textValue) yield textValue;
+        return;
+      }
       const message = err.message;
       if ((message.includes('stream_options') || message.includes('include_usage')) && attempts < MAX_ATTEMPTS) {
         delete body.stream_options;

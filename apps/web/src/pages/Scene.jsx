@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useSpring, useTransform } from 'motion/react';
 import {
-  LuArrowLeft, LuArrowUp, LuAudioLines, LuEye, LuEyeOff, LuFlag, LuKeyboard, LuLanguages, LuLightbulb, LuMic, LuPencil,
+  LuArrowLeft, LuArrowUp, LuAudioLines, LuEye, LuEyeOff, LuFlag, LuHand, LuKeyboard, LuLanguages, LuLightbulb, LuMic, LuPencil,
   LuVolume2, LuVolumeX, LuX,
 } from 'react-icons/lu';
 import { api, invalidate, setQuery, streamSay, useQuery } from '../lib/api.js';
@@ -15,6 +15,7 @@ import {
 } from '@parley/ui';
 import { BookmarkButton, ShadowButton, SpeakButton, WordText } from '../components.jsx';
 import { DIFF, Diff, cx, go, useMedia, useMobile } from '../lib/util.jsx';
+import { useMediaSrc } from '../local/media.js';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = isMac ? '⌘' : 'Ctrl';
@@ -188,7 +189,7 @@ function Conversation({ initial }) {
   };
   const startTalking = () => {
     pendingAudio.current = null;
-    recorder.start();
+    if (serverAsr || Voice.recordWhileDictating) recorder.start();
     dict.toggle(''); // an open hint stays visible while you speak
   };
   const stopTalking = what => {
@@ -274,7 +275,9 @@ function Conversation({ initial }) {
         </div>
         <div className="row gap-xs">
           {active && partnerSpeaking && (
-            <Button size="sm" variant="stage" icon={<LuVolumeX />} onClick={interrupt}>打断并说</Button>
+            wide
+              ? <Button size="sm" variant="stage" icon={<LuVolumeX />} onClick={interrupt}>打断并说</Button>
+              : <IconButton label="打断并说" onClick={interrupt}><LuHand /></IconButton>
           )}
           <IconButton label={settings.listen_first ? '显示对方的文字' : '只听不看'} active={settings.listen_first}
             onClick={() => save({ listen_first: !settings.listen_first })}>{settings.listen_first ? <LuEyeOff /> : <LuEye />}</IconButton>
@@ -443,7 +446,9 @@ function Waveform({ active, size }) {
 /* Voice-first input: one big mic. Tap to talk, tap again to send. */
 function VoiceDock({ listening, text, interim, busy, name, hintOpen, onStart, onSend, onCancel, onEdit, onHint, onKeyboard }) {
   const mobile = useMobile();
-  const level = useMicLevel(listening);
+  const { settings: voiceSettings } = useSettings();
+  // On phones the recogniser owns the microphone; metering it at the same time would fail.
+  const level = useMicLevel(listening && (!!voiceSettings?.asr_ready || Voice.recordWhileDictating));
   const smooth = useSpring(level, { stiffness: 300, damping: 24 });
   const halo = useTransform(smooth, [0, 1], [1, 1.9]);
   const haloOpacity = useTransform(smooth, [0, 0.05, 1], [0, 0.35, 0.6]);
@@ -586,6 +591,7 @@ function UserLine({ m, conv }) {
 function SpeechMeta({ speech }) {
   const seconds = Math.max(0.1, Number(speech.duration_ms || 0) / 1000);
   const [deleted, setDeleted] = useState(!speech.audio_url);
+  const audioSrc = useMediaSrc(speech.audio_url, !deleted);
   const remove = async () => {
     try { await api(`/api/speech/${speech.id}/delete`, {}); setDeleted(true); invalidate('/api/recordings'); }
     catch { /* keep the player; the next load shows the real state */ }
@@ -595,7 +601,7 @@ function SpeechMeta({ speech }) {
       {deleted
         ? <span className="muted">录音已删除</span>
         : <>
-            <audio className="speech-audio" controls preload="none" src={speech.audio_url}
+            <audio className="speech-audio" controls preload="none" src={audioSrc || undefined}
               aria-label="回放这次录音" />
             <button type="button" className="linklike small" onClick={remove}>删除录音</button>
           </>}

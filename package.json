@@ -13,6 +13,7 @@
   },
   "workspaces": [
     "apps/web",
+    "apps/mobile",
     "packages/*"
   ],
   "scripts": {
@@ -24,6 +25,9 @@
     "test": "./parley test",
     "package": "./parley package",
     "doctor": "./parley doctor",
-    "clean": "./parley clean"
+    "clean": "./parley clean",
+    "mobile:apk": "npm run apk -w @parley/mobile",
+    "mobile:run": "npm run run -w @parley/mobile",
+    "mobile:dev": "npm run dev:mobile -w @parley/web"
   }
 }

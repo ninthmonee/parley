@@ -1,0 +1,31 @@
+{
+  "appId": "com.ninthmonee.parley",
+  "appName": "Parley",
+  "webDir": "../web/dist-mobile",
+  "backgroundColor": "#F3F4F1",
+  "loggingBehavior": "debug",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": true,
+    "backgroundColor": "#F3F4F1"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": false,
+      "launchShowDuration": 0,
+      "backgroundColor": "#F3F4F1",
+      "showSpinner": false,
+      "androidScaleType": "CENTER_CROP"
+    },
+    "Keyboard": {
+      "resize": "native"
+    },
+    "CapacitorHttp": {
+      "enabled": false
+    },
+    "SystemBars": {
+      "insetsHandling": "native"
+    }
+  }
+}
