@@ -1,0 +1,1632 @@
+[
+ {
+  "clock": "2026-12-01T09:00:00"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/settings",
+   {
+    "listening_mode": "off",
+    "level": "B1",
+    "profile": {
+     "name": "Tian",
+     "job": "software engineer",
+     "city": "Shanghai",
+     "goals": "talk with foreign colleagues",
+     "interests": "hiking"
+    },
+    "daily_work": 2,
+    "daily_life": 1
+   }
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/settings",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/today",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/today/plan?minutes=20",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/jobs/active",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/today/generate/async",
+   {}
+  ],
+  "save": "job"
+ },
+ {
+  "wait_job": "${job.id}"
+ },
+ {
+  "req": [
+   "GET",
+   "/api/jobs/${job.id}",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/today",
+   null
+  ],
+  "save": "today"
+ },
+ {
+  "req": [
+   "GET",
+   "/api/today/plan?minutes=10",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/today/plan?minutes=20",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/today/plan?minutes=30",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/today/plan?minutes=15",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations",
+   {
+    "scenario_id": "${today.scenarios.0.id}"
+   }
+  ],
+  "save": "c1"
+ },
+ {
+  "req": [
+   "GET",
+   "/api/conversations/${c1.id}",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c1.id}/say",
+   {
+    "text": "Yesterday I go to the client office. I am agree with your plan but the deadline is too tight."
+   }
+  ],
+  "save": "s1"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/messages/${s1.0.id}/check",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/messages/${s1.0.id}/translate",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/messages/${s1.-1.id}/translate",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c1.id}/hint",
+   {
+    "draft": "I think"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c1.id}/say",
+   {
+    "text": "What if we ship the core features first and test the rest next week?"
+   }
+  ],
+  "save": "s2"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/messages/${s2.0.id}/check",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c1.id}/say",
+   {
+    "text": "Can we align on next steps before Friday?"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c1.id}/say",
+   {
+    "text": "   "
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/lookup",
+   {
+    "text": "Walk Through",
+    "context": "Can you walk me through it?"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/lookup",
+   {
+    "text": "Walk Through",
+    "context": "Can you walk me through it?"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c1.id}/finish",
+   null
+  ],
+  "save": "d1"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c1.id}/finish",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c1.id}/say",
+   {
+    "text": "one more"
+   }
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/conversations/${c1.id}",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c1.id}/retry",
+   {
+    "difficulty": 3
+   }
+  ],
+  "save": "c2"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c2.id}/finish",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c2.id}/say",
+   {
+    "text": "I see why you want that, but I have a concern about testing."
+   }
+  ],
+  "save": "s3"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c2.id}/say",
+   {
+    "text": "Would it work if we split it into two phases?"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c2.id}/say",
+   {
+    "text": "I go there yesterday and he don't know."
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c2.id}/say",
+   {
+    "text": "Let's discuss this next week."
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c2.id}/finish",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations",
+   {
+    "scenario_id": "${today.scenarios.1.id}",
+    "difficulty": 1
+   }
+  ],
+  "save": "c3"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c3.id}/say",
+   {
+    "text": "Hi, I'd like to return this jacket, it don't fit."
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c3.id}/finish",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/items",
+   {
+    "data": {
+     "headword": "deadline",
+     "meaning_zh": "截止日期；最后期限",
+     "example": "The deadline is next Friday.",
+     "example_zh": "截止日期是下周五。",
+     "pos": "noun",
+     "ipa": "/ˈdedlaɪn/"
+    }
+   }
+  ],
+  "save": "w1"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/items",
+   {
+    "data": {
+     "headword": "Deadline",
+     "usage_zh": "工作中常用"
+    }
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/items",
+   {
+    "entry_type": "sentence",
+    "data": {
+     "en": "I'd rather flag it now than later.",
+     "zh": "我宁愿现在就把问题提出来。"
+    }
+   }
+  ],
+  "save": "e1"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/items",
+   {
+    "data": {
+     "original": "I am agree",
+     "corrected": "I agree",
+     "type": "verb_form",
+     "explanation_zh": "agree 是动词",
+     "practice": {
+      "prompt_zh": "我同意。",
+      "answer": "I agree.",
+      "situation_zh": "同事提出方案时"
+     }
+    },
+    "saved": true
+   }
+  ],
+  "save": "m1"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/items",
+   {
+    "data": "nope"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/items",
+   {
+    "kind": "other",
+    "data": {
+     "en": "x y z"
+    }
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/items/dedupe",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/items",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/items?kind=mistake&limit=2&offset=1",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/items?entry_type=word",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/items?q=agree",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/items?q=截止",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/items?q=deadline%20is",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/items?limit=abc",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/items/${w1.id}",
+   {
+    "saved": false
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/items/${w1.id}",
+   {
+    "saved": true
+   }
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/review",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/review?type=word",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/review?type=bad",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/review/calibration",
+   null
+  ]
+ },
+ {
+  "clock": "2026-12-02T08:30:00"
+ },
+ {
+  "req": [
+   "GET",
+   "/api/review",
+   null
+  ],
+  "save": "q1"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.0.id}",
+    "mode": "${q1.items.0.review.mode}",
+    "answer": "${q1.items.0.review.reference}"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.0.id}",
+    "mode": "${q1.items.0.review.mode}",
+    "answer": "i agree with it"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.0.id}",
+    "mode": "cloze",
+    "answer": "deadline"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/rate",
+   {
+    "id": "${q1.items.0.id}",
+    "result": "good"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.1.id}",
+    "mode": "${q1.items.1.review.mode}",
+    "answer": "${q1.items.1.review.reference}"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.1.id}",
+    "mode": "${q1.items.1.review.mode}",
+    "answer": "i agree with it"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.1.id}",
+    "mode": "cloze",
+    "answer": "deadline"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/rate",
+   {
+    "id": "${q1.items.1.id}",
+    "result": "again"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.2.id}",
+    "mode": "${q1.items.2.review.mode}",
+    "answer": "${q1.items.2.review.reference}"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.2.id}",
+    "mode": "${q1.items.2.review.mode}",
+    "answer": "i agree with it"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.2.id}",
+    "mode": "cloze",
+    "answer": "deadline"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/rate",
+   {
+    "id": "${q1.items.2.id}",
+    "result": "hard"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.3.id}",
+    "mode": "${q1.items.3.review.mode}",
+    "answer": "${q1.items.3.review.reference}"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.3.id}",
+    "mode": "${q1.items.3.review.mode}",
+    "answer": "i agree with it"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.3.id}",
+    "mode": "cloze",
+    "answer": "deadline"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/rate",
+   {
+    "id": "${q1.items.3.id}",
+    "result": "easy"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.4.id}",
+    "mode": "${q1.items.4.review.mode}",
+    "answer": "${q1.items.4.review.reference}"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.4.id}",
+    "mode": "${q1.items.4.review.mode}",
+    "answer": "i agree with it"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.4.id}",
+    "mode": "cloze",
+    "answer": "deadline"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/rate",
+   {
+    "id": "${q1.items.4.id}",
+    "result": "good"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.5.id}",
+    "mode": "${q1.items.5.review.mode}",
+    "answer": "${q1.items.5.review.reference}"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.5.id}",
+    "mode": "${q1.items.5.review.mode}",
+    "answer": "i agree with it"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${q1.items.5.id}",
+    "mode": "cloze",
+    "answer": "deadline"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/rate",
+   {
+    "id": "${q1.items.5.id}",
+    "result": "again"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${w1.id}",
+    "answer": "截止日期"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${w1.id}",
+    "answer": "deadlin"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": "${w1.id}",
+    "answer": ""
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/check",
+   {
+    "id": 999,
+    "answer": "x"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/rate",
+   {
+    "id": "${w1.id}",
+    "result": "meh"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/items/${m1.id}/enrich",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/items/${e1.id}/enrich",
+   null
+  ]
+ },
+ {
+  "clock": "2026-12-02T09:00:00"
+ },
+ {
+  "req": [
+   "GET",
+   "/api/review",
+   null
+  ]
+ },
+ {
+  "clock": "2026-12-05T20:00:00"
+ },
+ {
+  "req": [
+   "GET",
+   "/api/review",
+   null
+  ],
+  "save": "q2"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/rate",
+   {
+    "id": "${q2.items.0.id}",
+    "result": "good"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/rate",
+   {
+    "id": "${q2.items.1.id}",
+    "result": "good"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/rate",
+   {
+    "id": "${q2.items.2.id}",
+    "result": "again"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/review/rate",
+   {
+    "id": "${q2.items.3.id}",
+    "result": "hard"
+   }
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/review",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/grammar",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/grammar/articles",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/grammar/nope",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/articles/lesson",
+   {}
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/articles/lesson",
+   {}
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/grammar/articles",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/drill",
+   {
+    "topic": "mix"
+   }
+  ],
+  "save": "g1"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g1.id}/check",
+   {
+    "index": 0,
+    "answer": "have",
+    "skip": false
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g1.id}/check",
+   {
+    "index": 1,
+    "answer": "wrong",
+    "skip": false
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g1.id}/check",
+   {
+    "index": 2,
+    "answer": "has gone",
+    "skip": false
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g1.id}/check",
+   {
+    "index": 3,
+    "answer": "x",
+    "skip": true
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g1.id}/check",
+   {
+    "index": 4,
+    "answer": "",
+    "skip": false
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g1.id}/check",
+   {
+    "index": 99,
+    "answer": "x"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g1.id}/finish",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/grammar/sessions/${g1.id}",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/drill",
+   {
+    "topic": "present_perfect"
+   }
+  ],
+  "save": "g2"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g2.id}/check",
+   {
+    "index": 0,
+    "answer": "have"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g2.id}/check",
+   {
+    "index": 1,
+    "answer": "have"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g2.id}/check",
+   {
+    "index": 2,
+    "answer": "have"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g2.id}/check",
+   {
+    "index": 3,
+    "answer": "have"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g2.id}/check",
+   {
+    "index": 4,
+    "answer": "have"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g2.id}/check",
+   {
+    "index": 5,
+    "answer": "have"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/sessions/${g2.id}/finish",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/grammar/drill",
+   {
+    "topic": "zzz"
+   }
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/grammar",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/series",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/series",
+   {
+    "premise": ""
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/series",
+   {
+    "premise_key": "new_job"
+   }
+  ],
+  "save": "ser"
+ },
+ {
+  "req": [
+   "GET",
+   "/api/series/${ser.id}",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/series/${ser.id}/next",
+   null
+  ],
+  "save": "ep1"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/series/${ser.id}/next",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations",
+   {
+    "scenario_id": "${ep1.scenario_id}"
+   }
+  ],
+  "save": "c4"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations",
+   {
+    "scenario_id": "${ep1.scenario_id}"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c4.id}/say",
+   {
+    "text": "Sorry, I didn't finish the report because I was sick."
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations/${c4.id}/finish",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/series/${ser.id}",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/challenges",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/challenges/nope/start",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/challenges/refund/start",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/scenarios/custom",
+   {
+    "description": ""
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/scenarios/custom",
+   {
+    "description": "Asking my landlord to fix the heating"
+   }
+  ],
+  "save": "cs"
+ },
+ {
+  "req": [
+   "GET",
+   "/api/today",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/today/generate",
+   {
+    "replace": true
+   }
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/today",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/messages/${s3.0.id}/speech",
+   {
+    "audio_base64": "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwEAAAAAAAAA",
+    "mime": "audio/webm;codecs=opus",
+    "duration_ms": 4200,
+    "transcript": "Um, I see why you want that, uh, you know, but I have a concern.",
+    "pauses": 3
+   }
+  ],
+  "save": "sp"
+ },
+ {
+  "req": [
+   "POST",
+   "/api/messages/${s3.0.id}/speech",
+   {
+    "audio_base64": "not base64!",
+    "duration_ms": 1000
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/messages/${s3.0.id}/speech",
+   {
+    "audio_base64": "GkXfo59ChoEBQveBAULygQRC",
+    "mime": "video/mp4",
+    "duration_ms": 1000
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/messages/${s3.0.id}/speech",
+   {
+    "audio_base64": "GkXfo59ChoEBQveBAULygQRC",
+    "duration_ms": 10
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/messages/${s3.-1.id}/speech",
+   {
+    "audio_base64": "GkXfo59ChoEBQveBAULygQRC",
+    "duration_ms": 1000
+   }
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/recordings",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/conversations/${c2.id}",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/speech/${sp.id}/delete",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/speech/${sp.id}/audio",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/recordings/clear",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/asr",
+   {
+    "audio_base64": "GkXfo59ChoEBQveBAULygQRC"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/tts",
+   {
+    "text": "Hello there"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/tts",
+   {
+    "text": ""
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/tts/voices",
+   {}
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/theme/generate",
+   {
+    "prompt": ""
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/theme/generate",
+   {
+    "prompt": "forest morning"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/settings/test",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/items/${m1.id}/dispute",
+   {
+    "reason": "my sentence was fine"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/items/${w1.id}/dispute",
+   {}
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/stats",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/history",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/calendar",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/calendar?month=2026-11",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/calendar?month=bad",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/usage/summary",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/usage/summary?days=0",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/usage/summary?days=abc",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/settings",
+   {
+    "budget_daily": "0.000001",
+    "budget_hard_stop": true,
+    "provider": "deepseek",
+    "base_url": "https://api.deepseek.com",
+    "api_key": "sk-test-1234567890"
+   }
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/usage/summary?days=7",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/settings",
+   {
+    "provider": "nope"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/settings",
+   {
+    "extra": "[1]"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/settings",
+   {
+    "rate": "abc",
+    "daily_work": 0,
+    "daily_life": 0,
+    "plan_minutes": "30",
+    "fsrs_target_retention": 0.5,
+    "recording_retention_days": 7,
+    "budget_monthly": "12.345",
+    "theme": "neon",
+    "asr_provider": "siliconflow"
+   }
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/settings",
+   {
+    "provider": "demo",
+    "budget_hard_stop": false
+   }
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/conversations/99999",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/conversations/abc",
+   null
+  ]
+ },
+ {
+  "req": [
+   "POST",
+   "/api/conversations",
+   {
+    "scenario_id": 99999
+   }
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/jobs/nope",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/nope",
+   null
+  ]
+ },
+ {
+  "req": [
+   "GET",
+   "/api/stats",
+   null
+  ]
+ }
+]

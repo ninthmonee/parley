@@ -41,6 +41,8 @@ class Handle {
   async get(sql, params) { return (await this.driver.all(sql, normalise(params)))[0] ?? null; }
   run(sql, params) { return this.driver.run(sql, normalise(params)); }
   exec(sql) { return this.driver.exec(sql); }
+  /** First column of the first row (fetchone()[0]), or null. */
+  async value(sql, params) { const row = await this.get(sql, params); return row ? Object.values(row)[0] : null; }
   async tx(fn) {
     const name = `sp${this.depth}`;
     await this.driver.exec(`SAVEPOINT ${name}`);
@@ -72,6 +74,8 @@ export class Database {
   async get(sql, params) { return (await this.all(sql, params))[0] ?? null; }
   run(sql, params) { return this.#locked(() => this.driver.run(sql, normalise(params))); }
   exec(sql) { return this.#locked(() => this.driver.exec(sql)); }
+  /** First column of the first row (fetchone()[0]), or null. */
+  async value(sql, params) { const row = await this.get(sql, params); return row ? Object.values(row)[0] : null; }
 
   tx(fn) {
     return this.#locked(async () => {

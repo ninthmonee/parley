@@ -59,8 +59,27 @@ export function daysBetween(a, b) {
 
 export const weekday = day => (parseDate(day).getDay() + 6) % 7; // Monday = 0 like Python
 
+/** Naive datetime + timedelta(seconds=n): wall-clock arithmetic, no DST shifts (like Python). */
 export function addSeconds(dateTime, seconds) {
   const d = parseDateTime(dateTime);
-  d.setTime(d.getTime() + seconds * 1000);
-  return isoDateTime(d);
+  const utc = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()) + seconds * 1000);
+  const p = n => String(n).padStart(2, '0');
+  return `${utc.getUTCFullYear()}-${p(utc.getUTCMonth() + 1)}-${p(utc.getUTCDate())}T${p(utc.getUTCHours())}:${p(utc.getUTCMinutes())}:${p(utc.getUTCSeconds())}`;
 }
+
+/** (b - a).total_seconds() for naive local timestamps, wall-clock (no DST shifts). */
+export function secondsBetween(a, b) {
+  const wall = v => { const d = parseDateTime(v); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()); };
+  return (wall(b) - wall(a)) / 1000;
+}
+
+/** Python datetime.fromisoformat for the shapes the app stores; null when invalid. */
+export function tryDateTime(value) {
+  if (!value) return null;
+  const text = String(value).trim();
+  if (!/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(text)) return null;
+  try { return parseDateTime(text); } catch { return null; }
+}
+
+/** First day of the month of an ISO date. */
+export const monthStart = day => day.slice(0, 8) + '01';
