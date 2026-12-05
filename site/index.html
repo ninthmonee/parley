@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parley：开口之前，先排练一遍</title>
+<meta name="description" content="Parley 每天生成几个工作和生活里的真实沟通场景。你用英文和 AI 扮演的对方把话说完，再逐句复盘，说错的句子变成之后的复习题。开源，本地运行，支持 Android。">
+<meta property="og:title" content="Parley：开口之前，先排练一遍">
+<meta property="og:description" content="每天几场英文沟通排练：真实场景、AI 对手、逐句复盘、间隔复习。开源，本地运行。">
+<meta property="og:image" content="assets/desktop-debrief.jpg">
+<meta name="theme-color" content="#F8F7F4">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<link rel="preload" href="fonts/lora.woff" as="font" type="font/woff" crossorigin>
+<style>
+@font-face { font-family: "Lora"; src: url("fonts/lora.woff") format("woff"); font-weight: 400 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Lora"; src: url("fonts/lora-italic.woff") format("woff"); font-weight: 400 700; font-style: italic; font-display: swap; }
+@font-face { font-family: "DM Sans"; src: url("fonts/dm-sans.woff") format("woff"); font-weight: 100 1000; font-style: normal; font-display: swap; }
+
+:root {
+  --paper: #F8F7F4;
+  --sheet: #FFFFFF;
+  --sheet-2: #F1F0EC;
+  --ink: #1B1B1A;
+  --ink-2: #4B4A47;
+  --muted: #85837D;
+  --rule: #E3E1DC;
+  --gold: #9A7B4F;
+  --pencil: #B0533E;
+  --pencil-soft: rgba(176, 83, 62, .09);
+  --leaf: #4E7559;
+  --leaf-soft: rgba(78, 117, 89, .1);
+  --stage: #141413;
+  --stage-ink: #EDEBE6;
+  --stage-ink-2: #B9B6AF;
+  --stage-rule: #2C2B29;
+  --serif: "Lora", "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif;
+  --sans: "DM Sans", -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --wrap: 1180px;
+  --gutter: clamp(20px, 5vw, 56px);
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 17px/1.7 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 4px; }
+.wrap { width: 100%; max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gutter); }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 16px; top: 12px; z-index: 10; background: var(--ink); color: var(--paper); padding: 8px 14px; border-radius: 8px; }
+
+/* ---------- top bar ---------- */
+.top { padding: 22px 0; }
+.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.mark { font: italic 500 28px/1 var(--serif); text-decoration: none; letter-spacing: -.01em; }
+.top nav { display: flex; align-items: center; gap: 28px; font-size: 15px; color: var(--ink-2); }
+.top nav a { text-decoration: none; }
+.top nav a:hover { color: var(--ink); }
+.gh { display: inline-flex; align-items: center; gap: 8px; }
+.gh svg { width: 18px; height: 18px; }
+
+/* ---------- buttons ---------- */
+.btn {
+  display: inline-flex; align-items: center; gap: 10px;
+  min-height: 48px; padding: 0 22px; border-radius: 999px;
+  font: 500 16px/1 var(--sans); text-decoration: none; white-space: nowrap;
+  border: 1px solid var(--ink); transition: background .2s, color .2s;
+}
+.btn svg { width: 18px; height: 18px; flex: none; }
+.btn-dark { background: var(--ink); color: var(--paper); }
+.btn-dark:hover { background: #3a3936; border-color: #3a3936; }
+.btn-line { background: transparent; color: var(--ink); border-color: var(--rule); }
+.btn-line:hover { border-color: var(--ink); }
+
+/* ---------- hero ---------- */
+.hero { padding: clamp(28px, 6vw, 72px) 0 clamp(64px, 9vw, 120px); }
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(36px, 6vw, 88px); align-items: center; }
+.hero h1 {
+  margin: 0;
+  font: 400 clamp(40px, 4.9vw, 70px)/1.2 var(--serif);
+  letter-spacing: -.01em;
+}
+.hero h1 span { display: block; white-space: nowrap; }
+.lede { margin: 28px 0 0; max-width: 31em; color: var(--ink-2); font-size: 18px; line-height: 1.8; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 36px; }
+.fine { margin: 18px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; max-width: 32em; }
+
+/* the rehearsal sheet */
+.sheet {
+  position: relative;
+  background: var(--sheet);
+  border-radius: 20px;
+  box-shadow: 0 30px 70px -36px rgba(30, 28, 24, .35), 0 0 0 1px rgba(30, 28, 24, .06);
+  padding: clamp(24px, 3.2vw, 40px);
+}
+.who { display: flex; align-items: center; gap: 14px; padding-bottom: 22px; border-bottom: 1px solid var(--rule); }
+.avatar {
+  width: 44px; height: 44px; border-radius: 50%; flex: none;
+  display: grid; place-items: center;
+  background: radial-gradient(circle at 35% 30%, #c4a9b5, #8f6b78);
+  color: #fff; font: 400 20px/1 var(--serif);
+}
+.who b { display: block; font-weight: 500; font-size: 15px; line-height: 1.3; }
+.who small { display: block; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.who .scene-name { margin-left: auto; text-align: right; }
+
+.turn { margin-top: 24px; }
+.turn-label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.partner-line { margin: 0; font: 400 clamp(19px, 1.9vw, 22px)/1.55 var(--serif); color: var(--ink); max-width: 30em; }
+.you-turn { margin-left: clamp(24px, 8%, 72px); }
+.you-line {
+  margin: 0; padding: 14px 18px; min-height: 3.6em;
+  background: var(--sheet-2); border-radius: 16px 16px 4px 16px;
+  font: 400 16.5px/1.65 var(--sans); color: var(--ink);
+}
+.you-line .w:not(.on) { display: none; }
+.caret { display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: -.15em; background: var(--ink); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.err { position: relative; white-space: nowrap; }
+.err s { text-decoration: none; position: relative; }
+.err s::after {
+  content: ""; position: absolute; left: -2px; right: -2px; top: 52%; height: 2px;
+  background: var(--pencil); border-radius: 2px;
+  transform: scaleX(0); transform-origin: left; transition: transform .45s var(--ease);
+}
+.err ins {
+  text-decoration: none; display: none; margin-left: 4px; padding: 0 4px; border-radius: 4px;
+  background: var(--leaf-soft); color: var(--leaf); font-weight: 500;
+}
+.err sup { display: none; margin-left: 2px; color: var(--pencil); font-size: 11px; font-weight: 600; }
+.err.marked s { color: var(--pencil); }
+.err.marked s::after { transform: scaleX(1); }
+.err.marked ins, .err.marked sup { display: inline; animation: settle .4s var(--ease); }
+@keyframes settle { from { opacity: 0; } to { opacity: 1; } }
+
+.notes { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; }
+.notes li {
+  font-size: 14px; line-height: 1.55; color: var(--ink-2);
+  opacity: 0; transform: translateY(4px); transition: opacity .35s, transform .35s var(--ease);
+}
+.notes li.on { opacity: 1; transform: none; }
+.notes sup { color: var(--pencil); font-weight: 600; font-size: 11px; margin-right: 6px; }
+
+.better {
+  margin-top: 22px; padding-top: 18px; border-top: 1px dashed var(--rule);
+  opacity: 0; transition: opacity .5s;
+}
+.better.on { opacity: 1; }
+.better p { margin: 2px 0 0; font: italic 400 18px/1.55 var(--serif); color: var(--gold); }
+
+.scores { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin-top: 24px; border-top: 1px solid var(--rule); }
+.score { padding: 16px 12px 0 0; }
+.score + .score { padding-left: 14px; border-left: 1px solid var(--rule); }
+.score b { display: block; font: 400 34px/1 var(--sans); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.score span { display: block; margin-top: 6px; font-size: 13px; color: var(--muted); }
+.score i { display: block; height: 3px; margin-top: 10px; background: var(--rule); border-radius: 2px; overflow: hidden; }
+.score i::before { content: ""; display: block; height: 100%; width: var(--v, 0%); background: var(--ink); transition: width 1s var(--ease); }
+
+.replay {
+  position: absolute; right: 18px; bottom: -44px;
+  border: 0; background: none; padding: 6px 4px; cursor: pointer;
+  font: 400 14px/1 var(--sans); color: var(--muted); display: inline-flex; gap: 6px; align-items: center;
+}
+.replay:hover { color: var(--ink); }
+.replay svg { width: 15px; height: 15px; }
+
+/* ---------- sections ---------- */
+section { padding: clamp(72px, 10vw, 128px) 0; }
+.sec-head { max-width: 40em; margin-bottom: clamp(40px, 6vw, 64px); }
+.sec-head h2 { margin: 0; font: 400 clamp(32px, 4vw, 46px)/1.25 var(--serif); letter-spacing: -.005em; }
+.sec-head p { margin: 18px 0 0; color: var(--ink-2); font-size: 17.5px; }
+
+/* steps */
+.how { border-top: 1px solid var(--rule); }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(20px, 2.6vw, 36px); counter-reset: step; }
+.steps li { counter-increment: step; display: flex; flex-direction: column; }
+.steps h3 { margin: 0; font: 400 22px/1.35 var(--serif); display: flex; gap: 12px; align-items: baseline; }
+.steps h3::before { content: counter(step); font: 500 14px/1 var(--sans); color: var(--gold); min-width: 1ch; }
+.steps p { margin: 10px 0 0; color: var(--ink-2); font-size: 15.5px; line-height: 1.75; }
+.phone {
+  order: -1; margin-bottom: 26px;
+  border-radius: 30px; overflow: hidden; background: var(--sheet);
+  box-shadow: 0 24px 50px -30px rgba(30, 28, 24, .4), 0 0 0 1px rgba(30, 28, 24, .08);
+  aspect-ratio: 719 / 1300;
+}
+.phone img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+
+/* step 4: a review card drawn in HTML */
+.card4 {
+  order: -1; margin-bottom: 26px; aspect-ratio: 719 / 1300;
+  border-radius: 30px; background: var(--sheet);
+  box-shadow: 0 0 0 1px rgba(30, 28, 24, .08);
+  padding: 26px 22px; display: flex; flex-direction: column;
+}
+.card4 .kind { font-size: 13px; color: var(--muted); }
+.card4 .prompt { margin: 14px 0 0; font: 400 19px/1.55 var(--serif); }
+.card4 .answer { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: var(--sheet-2); font-size: 15px; line-height: 1.6; }
+.card4 .answer em { font-style: normal; color: var(--leaf); }
+.card4 .result { margin-top: 10px; font-size: 13px; color: var(--leaf); }
+.card4 .grades { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.card4 .grades span { padding: 9px 10px; border-radius: 10px; border: 1px solid var(--rule); font-size: 13px; line-height: 1.35; }
+.card4 .grades span small { display: block; color: var(--muted); font-size: 12px; }
+.card4 .grades .pick { border-color: var(--ink); }
+
+/* debrief */
+.debrief .wrap { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: clamp(36px, 5vw, 72px); align-items: start; }
+.debrief .sec-head { margin-bottom: 32px; }
+.facts { margin: 0; }
+.facts div { padding: 16px 0; border-top: 1px solid var(--rule); }
+.facts dt { font: 400 18px/1.4 var(--serif); }
+.facts dd { margin: 4px 0 0; color: var(--ink-2); font-size: 15.5px; line-height: 1.7; }
+.window {
+  position: sticky; top: 32px;
+  border-radius: 14px; overflow: hidden; background: var(--sheet);
+  box-shadow: 0 40px 80px -44px rgba(30, 28, 24, .45), 0 0 0 1px rgba(30, 28, 24, .08);
+}
+.window-bar { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 14px; background: var(--sheet-2); border-bottom: 1px solid var(--rule); }
+.window-bar i { width: 10px; height: 10px; border-radius: 50%; background: #D9D6D0; }
+
+/* more */
+.more { border-top: 1px solid var(--rule); }
+.list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(32px, 6vw, 96px); margin: 0; }
+.list div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 20px; padding: 24px 0; border-top: 1px solid var(--rule); }
+.list dt { font: 400 19px/1.45 var(--serif); }
+.list dd { margin: 0; color: var(--ink-2); font-size: 15.5px; line-height: 1.75; }
+
+/* stage: dark band */
+.stage { background: var(--stage); color: var(--stage-ink); }
+.stage .sec-head p { color: var(--stage-ink-2); }
+.stage-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(36px, 5vw, 72px); align-items: center; }
+.stage .sec-head { margin-bottom: 0; }
+.points { list-style: none; margin: 36px 0 0; padding: 0; }
+.points li { padding: 14px 0; border-top: 1px solid var(--stage-rule); color: var(--stage-ink-2); font-size: 15.5px; line-height: 1.75; }
+.points b { color: var(--stage-ink); font-weight: 500; }
+.stage figure { margin: 0; }
+.stage img { border-radius: 12px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .07), 0 40px 90px -40px rgba(0, 0, 0, .9); }
+.stage figcaption { margin-top: 14px; font-size: 13.5px; color: #8A8781; }
+
+/* start */
+.start-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(28px, 4vw, 56px); }
+.col { padding-top: 26px; border-top: 2px solid var(--ink); }
+.col h3 { margin: 0; font: 400 28px/1.3 var(--serif); }
+.col > p { margin: 12px 0 0; color: var(--ink-2); font-size: 16px; }
+.col .actions { margin-top: 24px; }
+.col ul { margin: 24px 0 0; padding-left: 1.1em; color: var(--ink-2); font-size: 15px; line-height: 1.8; }
+pre {
+  margin: 24px 0 0; padding: 20px 22px; overflow-x: auto;
+  background: var(--stage); color: var(--stage-ink); border-radius: 12px;
+  font: 400 14.5px/1.85 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+pre .c { color: #8A8781; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .92em; }
+.col p code { background: var(--sheet-2); padding: 2px 6px; border-radius: 5px; }
+
+footer { border-top: 1px solid var(--rule); padding: 36px 0 48px; color: var(--muted); font-size: 14px; }
+footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 32px; }
+footer a { color: var(--ink-2); }
+
+/* ---------- responsive ---------- */
+@media (max-width: 1020px) {
+  .hero .wrap, .debrief .wrap, .stage-grid { grid-template-columns: minmax(0, 1fr); }
+  .window { position: static; }
+  .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 56px; }
+  .list { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  body { font-size: 16px; }
+  .top nav .hide-sm { display: none; }
+  .top nav { gap: 18px; }
+  .lede { font-size: 17px; }
+  .you-turn { margin-left: 16px; }
+  .who .scene-name { display: none; }
+  .scores { grid-template-columns: repeat(2, 1fr); }
+  .score:nth-child(3) { border-left: 0; padding-left: 0; }
+  .score b { font-size: 30px; }
+  .steps { grid-template-columns: minmax(0, 1fr); }
+  .phone, .card4 { width: min(300px, 78%); }
+  .list div { grid-template-columns: 1fr; gap: 6px; }
+  .start-grid { grid-template-columns: minmax(0, 1fr); }
+  .btn { width: 100%; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+  html { scroll-behavior: auto; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="mark" href="./" aria-label="Parley 首页">Parley</a>
+    <nav aria-label="页面导航">
+      <a class="hide-sm" href="#how">怎么练</a>
+      <a class="hide-sm" href="#debrief">复盘</a>
+      <a href="#start">下载</a>
+      <a class="gh" href="https://github.com/ninthmonee/parley">
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        GitHub
+      </a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" aria-labelledby="title">
+    <div class="wrap">
+      <div>
+        <h1 id="title"><span>开口之前，</span><span>先排练一遍。</span></h1>
+        <p class="lede">Parley 每天给你几场工作和生活里的真实对话：跟经理争取工期、跟房东要回押金、在会上提出反对。你用英文和 AI 扮演的对方把话说完，它再逐句帮你复盘。说错的句子，会在之后的复习里再来找你。</p>
+        <div class="actions">
+          <a class="btn btn-dark" href="#start">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+            下载 Android 版
+          </a>
+          <a class="btn btn-line" href="#desktop">在电脑上运行</a>
+        </div>
+        <p class="fine">开源免费，MIT 许可。接入你自己的模型 API key 即可使用，也可以先用演示模式看看。</p>
+      </div>
+
+      <div class="sheet" id="demo" aria-label="一段排练示例">
+        <div class="who">
+          <div class="avatar" aria-hidden="true">D</div>
+          <div><b>Dana</b><small>你的工程经理，对手较真</small></div>
+          <div class="scene-name"><b>对仓促的截止日期提出异议</b><small>工作沟通，约 8 分钟</small></div>
+        </div>
+
+        <div class="turn">
+          <span class="turn-label">Dana</span>
+          <p class="partner-line">Hey, thanks for jumping on. The client wants the new dashboard live by next Friday instead of the 20th. Doable?</p>
+        </div>
+
+        <div class="turn you-turn">
+          <span class="turn-label">你</span>
+          <p class="you-line" id="you" aria-live="off">Yesterday I <span class="err" data-n="1"><s>go</s><ins>went</ins><sup>1</sup></span> to the office and I <span class="err" data-n="2"><s>am</s><sup>2</sup></span> agree with the plan, but next Friday is too tight for us.</p>
+          <ol class="notes">
+            <li data-n="1"><sup>1</sup>说过去发生的事要用过去时：go 改成 went。</li>
+            <li data-n="2"><sup>2</sup>agree 本身就是动词，前面不需要 am。</li>
+          </ol>
+          <div class="better">
+            <span class="turn-label">更地道的说法</span>
+            <p>I hear you, but next Friday is really tight. What if we shipped a smaller version first?</p>
+          </div>
+        </div>
+
+        <div class="scores" aria-label="这场对话的复盘得分">
+          <div class="score" data-v="60"><b>0</b><span>任务完成</span><i></i></div>
+          <div class="score" data-v="55"><b>0</b><span>语法准确</span><i></i></div>
+          <div class="score" data-v="64"><b>0</b><span>表达地道</span><i></i></div>
+          <div class="score" data-v="75"><b>0</b><span>语气得体</span><i></i></div>
+        </div>
+
+        <button class="replay" type="button" id="replay" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+          再演一遍
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section class="how" id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 id="how-title">一场练习，十来分钟</h2>
+        <p>每天打开，挑一场，说完，看复盘。第二天先把昨天说错的句子过一遍，再开始新的一场。</p>
+      </div>
+      <ol class="steps">
+        <li>
+          <h3>挑一个场景</h3>
+          <p>今日页有几场为你生成的对话，写明情境、你的目标和完成标准。你常犯的错误类型，会影响第二天生成什么场景。</p>
+          <div class="phone"><img src="assets/phone-today.jpg" alt="手机上的今日页：今天的练习计划和主场景" width="719" height="1560" loading="lazy"></div>
+        </li>
+        <li>
+          <h3>用英文把话说完</h3>
+          <p>点麦克风开口，或者打字。对方会接话、追问，有时还会为难你。每说一句，下面用小字标出问题，对话不被打断。卡住时点灯泡，先写中文也可以。</p>
+          <div class="phone"><img src="assets/phone-scene.jpg" alt="手机上的对话页：Dana 的回复和你说的句子" width="719" height="1560" loading="lazy"></div>
+        </li>
+        <li>
+          <h3>逐句复盘</h3>
+          <p>结束后得到四项得分：任务完成、语法准确、表达地道、语气得体。每一条改法都对着你的原句，还会告诉你最该先改的一件事。</p>
+          <div class="phone"><img src="assets/phone-debrief.jpg" alt="手机上的复盘页：部分达成和四项得分" width="719" height="1560" loading="lazy"></div>
+        </li>
+        <li>
+          <h3>第二天再见</h3>
+          <p>错句进入复习：先改错，再中译英，最后不看提示自己说出来。复习时间由 FSRS 安排，判分在本机完成，不花模型的钱。</p>
+          <div class="card4" aria-label="复习卡片示例">
+            <span class="kind">中译英，错句第 2 阶段</span>
+            <p class="prompt">我们能先上一个精简版吗？</p>
+            <div class="answer">Could we <em>ship a smaller version</em> first?</div>
+            <span class="result">意思和语法都对</span>
+            <div class="grades">
+              <span>忘记了<small>10 分钟后</small></span>
+              <span>有点模糊<small>1 天后</small></span>
+              <span class="pick">记住了<small>3 天后</small></span>
+              <span>太简单了<small>16 天后</small></span>
+            </div>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="debrief" id="debrief" aria-labelledby="debrief-title">
+    <div class="wrap">
+      <div>
+        <div class="sec-head">
+          <h2 id="debrief-title">复盘讲的是你说过的话</h2>
+          <p>不是一份通用的语法清单。每一条都来自这场对话，能直接加入复习。</p>
+        </div>
+        <dl class="facts">
+          <div><dt>四项得分</dt><dd>按统一的 0 到 100 标尺校准，附上评分依据和置信度。</dd></div>
+          <div><dt>完成标准逐条检查</dt><dd>说清风险了吗？提出替代方案了吗？确认下一步了吗？</dd></div>
+          <div><dt>语法纠错与更地道的说法</dt><dd>原句和改法并排，标出错误类型。错句自动排进明天的复习。</dd></div>
+          <div><dt>语气与分寸</dt><dd>哪句太直白、哪里少了缓冲，换一种说法对方更容易接受。</dd></div>
+          <div><dt>和上一次比</dt><dd>同一场景再练一次，四项分数的变化和两次说法的对照都会列出来。</dd></div>
+        </dl>
+      </div>
+      <figure class="window" style="margin:0">
+        <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="assets/desktop-debrief.jpg" alt="电脑上的复盘页：部分达成，四项得分，语法纠错和更地道的说法" width="2400" height="1500" loading="lazy">
+      </figure>
+    </div>
+  </section>
+
+  <section class="more" aria-labelledby="more-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 id="more-title">练得久了，也不会腻</h2>
+      </div>
+      <dl class="list">
+        <div><dt>连续剧</dt><dd>固定的几个人物、一条主线，8 集一季。每集复盘后会写下“前情”，角色记得你答应过的事和没解决的问题。</dd></div>
+        <div><dt>挑战关卡</dt><dd>8 个最难缠的场景：拿回被重复扣的钱、要回押金、安抚愤怒的客户、谈加薪。对手固定为强势，任务分 70 以上算通过。</dd></div>
+        <div><dt>语法专题</dt><dd>37 个为沟通挑选的专题。先读讲解，再做 8 道串成小故事的题，正在学的专题会被安排进每天的对话。</dd></div>
+        <div><dt>听力与跟读</dt><dd>听力挑战让对方说得更快、缩读更多；示范句可以跟着读，逐词比对哪些说对了。</dd></div>
+        <div><dt>角色有自己的声音</dt><dd>支持 DeepSeek、ElevenLabs、OpenAI、豆包等语音，同一个角色每次听起来都一样。没有配置时用系统朗读。</dd></div>
+        <div><dt>费用看得见</dt><dd>按模型、用途和对话统计花了多少钱。没有价格表的模型标成“未定价”，不会假装是 0。</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="stage" aria-labelledby="local-title">
+    <div class="wrap stage-grid">
+      <div>
+        <div class="sec-head">
+          <h2 id="local-title">练习记录只在你自己的设备上</h2>
+          <p>没有 Parley 的服务器，也没有账号。模型由你自己选，请求从你的电脑或手机直接发给服务商。</p>
+        </div>
+        <ul class="points">
+          <li><b>电脑版</b>在本机运行一个小后端，数据存在本地数据库里。</li>
+          <li><b>手机版</b>把整个后端装进了 App：对话、笔记本、复习进度和录音都只存在手机里，备份文件和电脑版通用。</li>
+          <li><b>Android 内置离线英文识别</b>，没有 Google 语音服务的手机也能直接说。</li>
+          <li><b>任何兼容 OpenAI 接口的模型都能用</b>，预置了 DeepSeek、OpenAI、通义千问、Kimi、智谱 GLM、硅基流动、OpenRouter，也可以接本机的 Ollama。</li>
+        </ul>
+      </div>
+      <figure>
+        <img src="assets/desktop-scene-dark.jpg" alt="墨夜主题下的对话页：左侧是情境和目标，右侧是和 Dana 的对话" width="2400" height="1500" loading="lazy">
+        <figcaption>对话页，墨夜主题。另有纸白、暖沙、高对比，也可以让 AI 按你的描述生成一套。</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="start" id="start" aria-labelledby="start-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 id="start-title">开始用</h2>
+        <p>第一次打开是演示模式，场景和批改都是示例。到“设置”里选一个模型服务、填上 API key，就能用真实模型。</p>
+      </div>
+      <div class="start-grid">
+        <div class="col">
+          <h3>Android 手机</h3>
+          <p>支持 Android 8.0 及以上。iOS 版正在做。</p>
+          <div class="actions">
+            <a class="btn btn-dark" href="https://github.com/ninthmonee/parley/raw/main/dist/Parley-debug-arm64.apk">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+              下载 APK（约 60 MB）
+            </a>
+            <a class="btn btn-line" href="https://github.com/ninthmonee/parley/raw/main/dist/Parley-debug.apk">通用版（约 90 MB）</a>
+          </div>
+          <ul>
+            <li>近几年的手机装第一个；不确定手机型号就装通用版。</li>
+            <li>安装时如果提示“未知来源”，在系统设置里允许浏览器或文件管理器安装应用。</li>
+            <li>第一次点麦克风时，允许 Parley 使用麦克风。</li>
+          </ul>
+        </div>
+        <div class="col" id="desktop">
+          <h3>Mac、Windows、Linux</h3>
+          <p>需要 Python 3.9 以上和 Node.js 18 以上。</p>
+<pre><code>git clone https://github.com/ninthmonee/parley.git
+cd parley
+npm install
+./parley setup
+./parley build
+./parley start   <span class="c"># 打开 http://127.0.0.1:8780</span></code></pre>
+          <p>Windows 上用 <code>parley.cmd</code>。macOS 上也可以双击 <code>启动 Parley.command</code>。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Parley，每日英语沟通排练。MIT 许可。</span>
+    <span><a href="https://github.com/ninthmonee/parley">源代码</a>　<a href="https://github.com/ninthmonee/parley/issues">反馈问题</a></span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const sheet = document.getElementById('demo');
+  const you = document.getElementById('you');
+  const notes = [...sheet.querySelectorAll('.notes li')];
+  const errs = [...sheet.querySelectorAll('.err')];
+  const better = sheet.querySelector('.better');
+  const scores = [...sheet.querySelectorAll('.score')];
+  const replay = document.getElementById('replay');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Wrap every word of the spoken line so it can appear as it is said.
+  const words = [];
+  const wrap = node => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === 3) {
+        const frag = document.createDocumentFragment();
+        child.textContent.split(/(\s+)/).forEach(part => {
+          if (!part) return;
+          if (/^\s+$/.test(part)) { frag.append(part); return; }
+          const s = document.createElement('span');
+          s.className = 'w'; s.textContent = part;
+          frag.append(s); words.push(s);
+        });
+        child.replaceWith(frag);
+      } else if (child.classList?.contains('err')) {
+        child.classList.add('w'); words.push(child);
+      }
+    }
+  };
+  wrap(you);
+  const caret = document.createElement('span');
+  caret.className = 'caret'; caret.setAttribute('aria-hidden', 'true');
+
+  let timers = [];
+  const at = (ms, fn) => timers.push(setTimeout(fn, ms));
+  const count = (el, to) => {
+    const b = el.querySelector('b'); const t0 = performance.now();
+    el.style.setProperty('--v', to + '%');
+    const tick = now => {
+      const k = Math.min(1, (now - t0) / 900);
+      b.textContent = Math.round(to * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  };
+
+  const finalState = () => {
+    words.forEach(w => w.classList.add('on'));
+    errs.forEach(e => e.classList.add('marked'));
+    notes.forEach(n => n.classList.add('on'));
+    better.classList.add('on');
+    scores.forEach(s => { s.style.setProperty('--v', s.dataset.v + '%'); s.querySelector('b').textContent = s.dataset.v; });
+    caret.remove();
+  };
+
+  const play = () => {
+    timers.forEach(clearTimeout); timers = [];
+    words.forEach(w => w.classList.remove('on'));
+    errs.forEach(e => e.classList.remove('marked'));
+    notes.forEach(n => n.classList.remove('on'));
+    better.classList.remove('on');
+    scores.forEach(s => { s.style.setProperty('--v', '0%'); s.querySelector('b').textContent = '0'; });
+    replay.hidden = true;
+    you.append(caret);
+
+    let t = 500;
+    words.forEach(w => { at(t, () => { w.classList.add('on'); w.after(caret); }); t += 150; });
+    t += 700; at(t, () => caret.remove());
+    errs.forEach((e, i) => {
+      t += 650;
+      at(t, () => { e.classList.add('marked'); notes[i].classList.add('on'); });
+    });
+    t += 900; at(t, () => better.classList.add('on'));
+    t += 800; at(t, () => scores.forEach((s, i) => setTimeout(() => count(s, +s.dataset.v), i * 120)));
+    t += 1300; at(t, () => { replay.hidden = false; });
+  };
+
+  replay.addEventListener('click', play);
+
+  if (still) { finalState(); return; }
+  // Start when the sheet is on screen, once.
+  const io = new IntersectionObserver(entries => {
+    if (entries.some(e => e.isIntersecting)) { io.disconnect(); play(); }
+  }, { threshold: .35 });
+  io.observe(sheet);
+})();
+</script>
+</body>
+</html>
