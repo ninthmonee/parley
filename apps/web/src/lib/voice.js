@@ -18,6 +18,8 @@ export const Voice = {
   nativeSay: null, nativeStop: null,
   // False when the speech recogniser needs the microphone to itself (phones).
   recordWhileDictating: true,
+  // Set on Android: the built-in offline recogniser records the turn itself and reports its level.
+  takeNativeClip: null, nativeLevel: null, currentRecognition: null, offlineRecognition: false,
   load() {
     if (!('speechSynthesis' in window)) return;
     const pick = () => { this.voices = speechSynthesis.getVoices().filter(v => v.lang.startsWith('en')); };
@@ -498,7 +500,14 @@ export function useMicLevel(active) {
   const level = useMotionValue(0);
   useEffect(() => {
     level.set(0);
-    if (!active || !navigator.mediaDevices?.getUserMedia) return;
+    if (!active) return;
+    if (Voice.nativeLevel) {
+      // The offline recogniser owns the microphone; it reports the level itself.
+      let smooth = 0;
+      const off = Voice.nativeLevel(v => { smooth = smooth * 0.6 + v * 0.4; level.set(smooth); });
+      return () => { off(); level.set(0); };
+    }
+    if (!navigator.mediaDevices?.getUserMedia) return;
     let stream, raf, live = true, mctx;
     navigator.mediaDevices.getUserMedia({ audio: true }).then(s => {
       if (!live) { s.getTracks().forEach(t => t.stop()); return; }

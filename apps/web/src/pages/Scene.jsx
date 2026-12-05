@@ -229,7 +229,7 @@ function Conversation({ initial }) {
   const stopTalking = what => {
     const captured = textRef.current;
     const sendCaptured = what === 'send' && !serverAsr && !!captured.trim();
-    const clip = recordingRef.current ? recorder.stop() : null;
+    const clip = recordingRef.current ? recorder.stop() : (!serverAsr && Voice.takeNativeClip ? Voice.takeNativeClip() : null);
     recordingRef.current = false;
     pendingAudio.current = what === 'send' ? clip : null;
     afterStop.current = what;
@@ -532,7 +532,7 @@ function VoiceDock({ listening, transcribing, text, interim, busy, name, hintOpe
   const mobile = useMobile();
   const { settings: voiceSettings } = useSettings();
   // On phones the recogniser owns the microphone; metering it at the same time would fail.
-  const level = useMicLevel(listening && !transcribing && (!!voiceSettings?.asr_ready || Voice.recordWhileDictating));
+  const level = useMicLevel(listening && !transcribing && (!!voiceSettings?.asr_ready || Voice.recordWhileDictating || !!Voice.nativeLevel));
   const smooth = useSpring(level, { stiffness: 300, damping: 24 });
   const halo = useTransform(smooth, [0, 1], [1, 1.9]);
   const haloOpacity = useTransform(smooth, [0, 0.05, 1], [0, 0.35, 0.6]);

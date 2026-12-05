@@ -351,6 +351,130 @@ async function installRecognition(voice) {
   }
 }
 
+/* ---------- offline English recognition on Android (Vosk, inside the app) */
+const OfflineSpeech = registerPlugin('OfflineSpeech');
+const levelListeners = new Set();
+
+/** Vosk writes lower case without punctuation; make the transcript look like typed English. */
+function tidy(text) {
+  let t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  t = t.replace(/\bi\b/g, 'I').replace(/\bi'(m|ve|ll|d)\b/g, "I'$1");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function base64ToBlob(b64, type) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+
+function offlineRecognizerClass(voice) {
+  return class OfflineRecognition {
+    constructor() {
+      this.lang = 'en-US';
+      this.continuous = true;
+      this.interimResults = true;
+      this.onstart = null;
+      this.onresult = null;
+      this.onerror = null;
+      this.onend = null;
+      this.text = '';
+      this.handles = [];
+      this.claimed = false; // the page took this turn's recording
+      this.clip = new Promise(resolve => { this.resolveClip = resolve; });
+    }
+
+    emit(final) {
+      this.onresult?.({ results: [Object.assign([{ transcript: this.text }], { isFinal: final })] });
+    }
+
+    async start() {
+      voice.currentRecognition = this;
+      this.starting = (async () => {
+        this.handles.push(await OfflineSpeech.addListener('partial', ({ text }) => {
+          if (this.aborted || this.ended) return;
+          this.text = tidy(text);
+          this.emit(false);
+        }));
+        this.handles.push(await OfflineSpeech.addListener('level', ({ level }) => {
+          for (const fn of levelListeners) fn(level);
+        }));
+        await OfflineSpeech.start();
+      })();
+      try {
+        await this.starting;
+        if (!this.ended) this.onstart?.();
+      } catch (err) {
+        const code = err?.code;
+        if (!this.aborted) this.onerror?.({ error: code === 'permission' ? 'not-allowed' : code === 'model' ? 'recognizer-failed' : 'audio-capture' });
+        this.resolveClip(null);
+        this.end();
+      }
+    }
+
+    async stop() {
+      if (this.stopping || this.ended) return;
+      this.stopping = true;
+      try { await this.starting; } catch { return; } // start failed and already ended
+      try {
+        const res = await OfflineSpeech.stop();
+        // Keep what was already shown if the engine's last word comes back empty.
+        this.text = tidy(res.text) || this.text;
+        if (!this.aborted) {
+          if (this.text) this.emit(true);
+          else this.onerror?.({ error: 'no-speech' });
+        }
+        this.resolveClip(res.audio ? {
+          blob: base64ToBlob(res.audio, 'audio/wav'), mime: 'audio/wav',
+          duration_ms: Number(res.durationMs) || 0, pauses: Number(res.pauses) || 0,
+        } : null);
+      } catch (err) {
+        if (!this.aborted) this.onerror?.({ error: 'audio-capture' });
+        this.resolveClip(null);
+      }
+      this.end();
+    }
+
+    /** Throw the words away. The recording is kept when the page already took it (it sends the text itself). */
+    abort() {
+      this.aborted = true;
+      if (this.claimed) { this.stop(); return; }
+      this.stopping = true;
+      Promise.resolve(this.starting).catch(() => {}).then(() => safe(OfflineSpeech.cancel()));
+      this.resolveClip(null);
+      this.end();
+    }
+
+    end() {
+      if (this.ended) return;
+      this.ended = true;
+      if (voice.currentRecognition === this) voice.currentRecognition = null;
+      for (const h of this.handles) safe(h.remove());
+      this.handles = [];
+      for (const fn of levelListeners) fn(0);
+      this.onend?.();
+    }
+  };
+}
+
+async function installOfflineRecognition(voice) {
+  voice.Rec = offlineRecognizerClass(voice);
+  // The engine owns the microphone while it listens and records the turn itself.
+  voice.recordWhileDictating = false;
+  voice.offlineRecognition = true;
+  voice.takeNativeClip = () => {
+    const rec = voice.currentRecognition;
+    if (!rec) return null;
+    rec.claimed = true;
+    return rec.clip;
+  };
+  voice.nativeLevel = fn => { levelListeners.add(fn); return () => levelListeners.delete(fn); };
+  // Unpack and load the model in the background so the first tap on the microphone is quick.
+  setTimeout(() => safe(OfflineSpeech.prepare()), 1500);
+}
+
 /* ---------- files out: backups and exports go to the system share sheet */
 function bytesToBase64(bytes) {
   let bin = '';
@@ -380,7 +504,10 @@ export async function setupNative(voice) {
   installSystemBars();
   installBackButton();
   installLifecycle(voice);
-  await Promise.all([installSpeech(voice), installRecognition(voice)]);
+  // Android phones sold in China have no usable English recogniser of their
+  // own, so the app brings one (offline). Other platforms use the system's.
+  const recognition = PLATFORM === 'android' ? installOfflineRecognition(voice) : installRecognition(voice);
+  await Promise.all([installSpeech(voice), recognition]);
 }
 
 export function hideSplash() {

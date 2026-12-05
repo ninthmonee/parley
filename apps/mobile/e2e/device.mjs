@@ -10,7 +10,7 @@
  * Screenshots go to e2e/device-shots/.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
@@ -18,7 +18,9 @@ import puppeteer from 'puppeteer-core';
 const here = dirname(fileURLToPath(import.meta.url));
 const SDK = process.env.ANDROID_HOME || join(process.env.HOME, 'Library/Android/sdk');
 const ADB = join(SDK, 'platform-tools', 'adb');
-const APK = join(here, '..', 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+const APK_DIR = join(here, '..', 'android', 'app', 'build', 'outputs', 'apk', 'debug');
+// One APK per processor type; pick the device's own, else the universal one.
+const apkFor = abi => [`app-${abi}-debug.apk`, 'app-universal-debug.apk', 'app-debug.apk'].map(n => join(APK_DIR, n)).find(f => existsSync(f));
 const APP = 'com.ninthmonee.parley';
 const shots = join(here, 'device-shots');
 mkdirSync(shots, { recursive: true });
@@ -69,7 +71,7 @@ const api = (page, path, body) => page.evaluate(async (path, body) => {
 const errors = [];
 try {
   check('device connected', adb('devices').split('\n').some(l => /\tdevice$/.test(l)), adb('shell', 'getprop', 'ro.build.version.release'));
-  adb('install', '-r', '-t', APK);
+  adb('install', '-r', '-t', apkFor(adb('shell', 'getprop', 'ro.product.cpu.abi')));
   check('APK installed', adb('shell', 'pm', 'path', APP).startsWith('package:'));
   check('APK is 1.1', adb('shell', 'dumpsys', 'package', APP).includes('versionName=1.1'));
   adb('shell', 'pm', 'grant', APP, 'android.permission.RECORD_AUDIO');
@@ -136,144 +138,74 @@ try {
   });
   check('voice button is not covered by the tour', micClear);
 
-  // Emulate the system recogniser's partial result, then send immediately.
-  // The turn must not depend on the recogniser sending a final "stopped" event.
+  // Android uses the bundled offline recogniser (OfflineSpeech plugin).
+  // Emulate its live text, then send: the turn must use what was shown even
+  // when the engine's last word comes back empty (the emulator mic is silent).
   await page.evaluate(() => {
     window.__parleySpeechListeners = [];
-    const original = window.Capacitor.toNative;
-    window.Capacitor.toNative = function (plugin, method, options, callback) {
+    const cap = window.Capacitor;
+    const original = cap.toNative;
+    cap.toNative = function (plugin, method, options, callback) {
       const id = original.call(this, plugin, method, options, callback);
-      if (plugin === 'SpeechRecognition' && method === 'addListener') {
+      if (plugin === 'OfflineSpeech' && method === 'addListener') {
         window.__parleySpeechListeners.push({ eventName: options?.eventName, id });
       }
       return id;
     };
+    cap.__parleyNativePromise = cap.nativePromise;
+    cap.nativePromise = function (plugin, method, options) {
+      if (window.__parleySpeechStartError && plugin === 'OfflineSpeech' && method === 'start') {
+        return Promise.reject(new Error('Microphone is busy'));
+      }
+      return cap.__parleyNativePromise.call(this, plugin, method, options);
+    };
   });
+  const idle = () => page.waitForFunction(() => {
+    const mic = document.querySelector('.mic-big');
+    return mic && !mic.disabled && !mic.classList.contains('on');
+  }, { timeout: 20000 });
   await page.click('.mic-big');
-  await page.waitForFunction(() => window.__parleySpeechListeners?.some(l => l.eventName === 'partialResults'), { timeout: 10000 });
+  await page.waitForFunction(() => window.__parleySpeechListeners?.some(l => l.eventName === 'partial'), { timeout: 10000 });
   await sleep(500);
   const speechIds = await page.evaluate(() => Object.fromEntries(
     window.__parleySpeechListeners.filter(l => l.eventName).map(l => [l.eventName, l.id]),
   ));
   await page.evaluate(ids => {
     window.Capacitor.fromNative({
-      callbackId: ids.partialResults, pluginId: 'SpeechRecognition', methodName: 'partialResults',
-      success: true, data: { matches: ['I can have the dashboard ready by Friday.'] }, save: true,
+      callbackId: ids.partial, pluginId: 'OfflineSpeech', methodName: 'partial',
+      success: true, data: { text: 'i can have the dashboard ready by friday' }, save: true,
     });
   }, speechIds);
-  await sleep(300);
+  await page.waitForFunction(() => document.querySelector('.draft-text')?.textContent.includes('dashboard ready'), { timeout: 4000 });
   await page.click('.mic-big');
   await page.waitForFunction(() => [...document.querySelectorAll('.line.user .said')]
-    .some(el => el.textContent.includes('dashboard ready by Friday')), { timeout: 5000 });
-  check('voice turn sends without a final recogniser event', true);
+    .some(el => el.textContent.includes('I can have the dashboard ready by friday')), { timeout: 8000 });
+  check('offline voice turn sends the live text', true);
   await sleep(1200);
   screen('voice-sent');
 
-  // Android often emits onEndOfSpeech first and the only recognised text later.
-  // Do not restart the native recogniser and discard that final result.
-  await page.waitForFunction(() => {
-    const mic = document.querySelector('.mic-big');
-    return mic && !mic.disabled && !mic.classList.contains('on');
-  }, { timeout: 20000 });
-  await page.evaluate(() => { window.__parleySpeechListeners = []; });
+  // Silence: one clear "didn't hear" message, back to idle, not stuck listening.
+  await idle();
   await page.click('.mic-big');
-  await page.waitForFunction(() => window.__parleySpeechListeners?.some(l => l.eventName === 'partialResults'), { timeout: 10000 });
-  await sleep(300);
-  const finalOnlyIds = await page.evaluate(() => Object.fromEntries(
-    window.__parleySpeechListeners.filter(l => l.eventName).map(l => [l.eventName, l.id]),
-  ));
-  const finalOnlyLine = 'I have already tested the edge cases on my phone.';
-  await page.evaluate(({ ids, line }) => {
-    window.Capacitor.fromNative({
-      callbackId: ids.listeningState, pluginId: 'SpeechRecognition', methodName: 'listeningState',
-      success: true, data: { status: 'stopped' }, save: true,
-    });
-    setTimeout(() => window.Capacitor.fromNative({
-      callbackId: ids.partialResults, pluginId: 'SpeechRecognition', methodName: 'partialResults',
-      success: true, data: { matches: [line] }, save: true,
-    }), 300);
-  }, { ids: finalOnlyIds, line: finalOnlyLine });
-  await page.waitForFunction(line => document.querySelector('.draft-text')?.textContent.includes(line), { timeout: 4000 }, finalOnlyLine);
-  const finalOnlyStillListening = await page.$eval('.mic-big', el => el.classList.contains('on') && !el.disabled);
-  check('final result after end-of-speech is kept', finalOnlyStillListening);
-  await page.click('.mic-big');
-  await page.waitForFunction(line => [...document.querySelectorAll('.line.user .said')]
-    .some(el => el.textContent.includes(line)), { timeout: 5000 }, finalOnlyLine);
+  await page.waitForFunction(() => document.querySelector('.mic-big')?.classList.contains('on'), { timeout: 8000 });
   await sleep(1200);
-
-  // Android can repeat the final result after the "stopped" event. Keep one copy.
-  await page.waitForFunction(() => {
-    const mic = document.querySelector('.mic-big');
-    return mic && !mic.disabled && !mic.classList.contains('on');
-  }, { timeout: 20000 });
-  await page.evaluate(() => { window.__parleySpeechListeners = []; });
   await page.click('.mic-big');
-  await page.waitForFunction(() => window.__parleySpeechListeners?.some(l => l.eventName === 'partialResults'), { timeout: 10000 });
-  await sleep(300);
-  const duplicateIds = await page.evaluate(() => Object.fromEntries(
-    window.__parleySpeechListeners.filter(l => l.eventName).map(l => [l.eventName, l.id]),
-  ));
-  const repeatedLine = 'I can have the dashboard ready by Friday.';
-  await page.evaluate(({ ids, line }) => {
-    const event = (methodName, data) => window.Capacitor.fromNative({
-      callbackId: ids[methodName], pluginId: 'SpeechRecognition', methodName,
-      success: true, data, save: true,
-    });
-    event('partialResults', { matches: [line] });
-    event('listeningState', { status: 'stopped' });
-    event('partialResults', { matches: [line] });
-  }, { ids: duplicateIds, line: repeatedLine });
-  await page.waitForFunction(line => document.querySelector('.draft-text')?.textContent.includes(line), { timeout: 5000 }, repeatedLine);
-  await sleep(300);
-  const draft = await page.$eval('.draft-text', el => el.textContent.trim());
-  check('duplicate final result is ignored', draft === repeatedLine, draft);
-  const usersBefore = await page.$$eval('.line.user .said', els => els.length);
-  await page.click('.mic-big');
-  await page.waitForFunction(n => document.querySelectorAll('.line.user .said').length === n + 1, { timeout: 5000 }, usersBefore);
-  const sent = await page.$$eval('.line.user .said', els => els.at(-1)?.textContent.trim());
-  check('duplicate turn is sent once', sent === repeatedLine, sent);
+  await idle();
+  check('silent turn returns to idle', true);
+  await page.evaluate(() => document.querySelectorAll('.toast-close').forEach(el => el.click()));
 
-  // A recogniser that never reports an event must return to idle, not stay "listening".
-  await page.waitForFunction(() => {
-    const mic = document.querySelector('.mic-big');
-    return mic && !mic.disabled && !mic.classList.contains('on');
-  }, { timeout: 20000 });
-  await page.evaluate(() => {
-    const cap = window.Capacitor;
-    if (!cap.__parleyNativePromise) {
-      cap.__parleyNativePromise = cap.nativePromise;
-      cap.nativePromise = function (plugin, method, options) {
-        if (window.__parleySpeechStartError && plugin === 'SpeechRecognition' && method === 'start') {
-          return Promise.reject(new Error('Network error'));
-        }
-        if (window.__parleyForceRecognizerIdle && plugin === 'SpeechRecognition' && method === 'isListening') {
-          return Promise.resolve({ listening: false });
-        }
-        return cap.__parleyNativePromise.call(this, plugin, method, options);
-      };
-    }
-    window.__parleyForceRecognizerIdle = true;
-  });
-  await page.click('.mic-big');
-  await page.waitForFunction(() => document.body.textContent.includes('系统语音识别没有返回结果'), { timeout: 6000 });
-  await page.waitForSelector('textarea', { timeout: 4000 });
-  check('silent recogniser failure opens the typing fallback', true);
-  await page.evaluate(() => { window.__parleyForceRecognizerIdle = false; });
-
-  // A recogniser start failure must name the likely cause and offer settings,
-  // not keep showing the generic "didn't hear you" on every tap.
-  await page.evaluate(() => document.querySelector('.toast-close')?.click());
+  // A start failure must not leave the button listening.
+  await page.evaluate(() => { window.__parleySpeechStartError = true; });
   const backToVoice = await page.$('button[aria-label="回到语音"]');
   if (backToVoice) await backToVoice.click();
   await page.waitForSelector('.mic-big', { timeout: 5000 });
-  await page.evaluate(() => { window.__parleySpeechStartError = true; });
   await page.click('.mic-big');
-  await page.waitForFunction(() => document.body.textContent.includes('语音识别连不上服务'), { timeout: 6000 });
-  const speechHelp = await page.evaluate(() => ({
-    typing: !!document.querySelector('textarea'),
-    action: [...document.querySelectorAll('.toast-action')].some(el => el.textContent.includes('语音设置')),
+  await sleep(1500);
+  const afterFail = await page.evaluate(() => ({
+    listening: !!document.querySelector('.mic-big.on'),
+    told: !!document.querySelector('[data-sonner-toast]'),
   }));
-  check('recogniser start failure explains the setup and opens typing', speechHelp.typing && speechHelp.action, JSON.stringify(speechHelp));
+  check('recogniser start failure is reported', !afterFail.listening && afterFail.told, JSON.stringify(afterFail));
   await page.evaluate(() => { window.__parleySpeechStartError = false; });
 
   const keyboardBtn = await page.$('button[aria-label*="打字"], button[aria-label*="键盘"]');
@@ -319,9 +251,9 @@ try {
     if (tab === 'settings/voice') {
       const setup = await page.evaluate(() => ({
         first: document.querySelector('.settings-card h3')?.textContent.trim(),
-        recommend: [...document.querySelectorAll('button')].some(b => b.textContent.includes('改用硅基流动')),
+        offline: document.querySelector('.settings-card')?.textContent.includes('离线'),
       }));
-      check('voice settings start with speech recognition', setup.first === '语音识别' && setup.recommend, JSON.stringify(setup));
+      check('voice settings start with speech recognition', setup.first === '语音识别' && setup.offline, JSON.stringify(setup));
     }
   }
 

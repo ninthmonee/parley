@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { LuCheck, LuDownload, LuPalette, LuPlay, LuUpload, LuWandSparkles } from 'react-icons/lu';
 import { api, invalidate, useQuery } from '../lib/api.js';
 import { useSettings } from '../lib/settings.js';
-import { LOCAL, NATIVE } from '../local/mode.js';
+import { LOCAL, NATIVE, PLATFORM } from '../local/mode.js';
 import { exportBackup } from '../local/media.js';
 import { Voice } from '../lib/voice.js';
 import { THEME_MODES, THEME_PRESETS } from '../lib/theme.js';
@@ -352,6 +352,9 @@ function RateSlider({ value, onSave }) {
 
 /* Speech recognition: the browser's own, or a transcription service (works in mainland China,
    keeps the learner's mistakes so the coach can see them). */
+// Android brings its own offline English recogniser (see src/local/native.js).
+const OFFLINE_ASR = NATIVE && PLATFORM === 'android';
+
 function AsrCard({ s, put }) {
   const [key, setKey] = useState('');
   const p = s.asr_provider || 'browser';
@@ -360,22 +363,29 @@ function AsrCard({ s, put }) {
   return (
     <div className="settings-card">
       <h3>语音识别</h3>
-      <p className="muted small">
-        把你说的英文转成文字。浏览器自带的识别在 Chrome 里需要能访问 Google，国内网络下通常用不了；
-        它还会把说错的句子“自动修顺”，批改就看不到你的错误。换成识别服务后，每句话说完会把录音发给它转写，原样保留你说的内容。
-      </p>
-      {NATIVE && p === 'browser' && (
+      {OFFLINE_ASR ? (
+        <p className="muted small">
+          把你说的英文转成文字。手机版内置离线英文识别，不联网也能用，原样保留你说的内容（包括说错的地方），方便批改。
+          想要更高的准确率，可以改用识别服务：每句话说完会把录音发给它转写。
+        </p>
+      ) : (
+        <p className="muted small">
+          把你说的英文转成文字。浏览器自带的识别在 Chrome 里需要能访问 Google，国内网络下通常用不了；
+          它还会把说错的句子“自动修顺”，批改就看不到你的错误。换成识别服务后，每句话说完会把录音发给它转写，原样保留你说的内容。
+        </p>
+      )}
+      {NATIVE && !OFFLINE_ASR && p === 'browser' && (
         <>
           <p className="notice">手机系统识别依赖 Google 语音服务，国内大部分手机会一直返回“没有听清”。建议改用硅基流动 SenseVoice。</p>
           <Button size="sm" onClick={() => put({ asr_provider: 'siliconflow' })}>改用硅基流动</Button>
         </>
       )}
-      {p !== 'browser' && !s.asr_ready && <p className="notice">还没有填写 API key，暂时仍使用浏览器自带的识别。</p>}
+      {p !== 'browser' && !s.asr_ready && <p className="notice">还没有填写 API key，暂时仍使用{OFFLINE_ASR ? '手机内置的离线识别' : '浏览器自带的识别'}。</p>}
       <div className="form-grid">
         <Select className="full" label="识别服务" value={p} onChange={v => put({ asr_provider: v })}
           options={Object.entries(presets).map(([k, v]) => ({
             value: k,
-            label: NATIVE && k === 'browser' ? '手机系统语音（国内通常不可用）' : v.label,
+            label: k !== 'browser' ? v.label : OFFLINE_ASR ? '手机内置离线识别（无需网络）' : NATIVE ? '手机系统语音（国内通常不可用）' : v.label,
           }))} />
         {p !== 'browser' && <>
           <AutoField label="API 地址" value={s.asr_base_url} onSave={v => put({ asr_base_url: v })} />
