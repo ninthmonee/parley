@@ -94,7 +94,10 @@ function installBackButton() {
 
 /* ---------- lifecycle */
 function installLifecycle(voice) {
-  safe(App.addListener('pause', () => voice?.stop?.()));
+  safe(App.addListener('pause', () => {
+    voice?.stop?.();
+    window.dispatchEvent(new Event('parley:pause'));
+  }));
   safe(App.addListener('resume', () => window.dispatchEvent(new Event('parley:resume'))));
 }
 
@@ -124,7 +127,17 @@ async function installSpeech(voice) {
 }
 
 /* ---------- the system speech recogniser behind the Web Speech API shape the pages use */
-const ERRORS = { permission: 'not-allowed' };
+function speechError(err) {
+  if (err?.code === 'permission') return 'not-allowed';
+  if (err?.code === 'cancelled') return 'aborted';
+  const text = String(err?.message || err || '').toLowerCase();
+  if (/permission/.test(text)) return 'not-allowed';
+  if (/network|timeout|connection|server/.test(text)) return 'network';
+  if (/audio/.test(text)) return 'audio-capture';
+  if (/no match|no speech|didn't understand/.test(text)) return 'no-speech';
+  if (/busy/.test(text)) return 'recognizer-busy';
+  return 'recognizer-failed';
+}
 
 function recognizerClass() {
   return class NativeRecognition {
@@ -137,8 +150,17 @@ function recognizerClass() {
       this.onend = null;
       this.finals = [];
       this.partial = '';
+      this.lastFinal = '';
+      this.lastFinalAt = 0;
       this.stopped = false;
+      this.heard = false;
       this.handles = [];
+      this.watch = null;
+      this.watchMisses = 0;
+      this.roundEnded = false;
+      this.finalWait = null;
+      this.restartWait = null;
+      this.endWait = null;
     }
 
     emit() {
@@ -147,42 +169,149 @@ function recognizerClass() {
       this.onresult?.({ results });
     }
 
+    // On Android requestPermissions() resolves with "prompt" while the system
+    // dialog is still open. Wait for the dialog result before reading it again.
+    async permission() {
+      let perm = await SpeechRecognition.checkPermissions();
+      if (perm.speechRecognition === 'granted' || perm.speechRecognition === 'denied') return perm;
+      await SpeechRecognition.requestPermissions();
+      for (let i = 0; i < 120; i += 1) {
+        if (this.stopped || this.aborted) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
+        await new Promise(resolve => setTimeout(resolve, 250));
+        perm = await SpeechRecognition.checkPermissions();
+        if (perm.speechRecognition === 'granted' || perm.speechRecognition === 'denied') return perm;
+      }
+      return perm;
+    }
+
     async start() {
       this.stopped = false;
       try {
-        let perm = await SpeechRecognition.checkPermissions();
-        if (perm.speechRecognition !== 'granted') perm = await SpeechRecognition.requestPermissions();
+        const perm = await this.permission();
         if (perm.speechRecognition !== 'granted') throw Object.assign(new Error('permission'), { code: 'permission' });
         this.handles.push(await SpeechRecognition.addListener('partialResults', ({ matches }) => {
           if (this.stopped && this.aborted) return;
-          this.partial = (matches && matches[0]) || '';
+          const next = (matches && matches[0]) || '';
+          if (next) this.heard = true;
+          const normalize = value => String(value || '').toLowerCase().replace(/[^\w']+/g, ' ').trim();
+          // Android can report the same utterance once more as the final result
+          // after telling us the listening round already stopped.
+          if (next && normalize(next) === normalize(this.lastFinal) && Date.now() - this.lastFinalAt < 4000) return;
+          this.partial = next;
           this.emit();
+          // Android reports the final words through this event after onEndOfSpeech.
+          // Keep the recogniser and its listeners alive until those words arrive.
+          if (this.roundEnded) {
+            clearTimeout(this.finalWait);
+            this.finalWait = setTimeout(() => {
+              if (!this.ended && this.roundEnded) this.afterRound(this.finalize());
+            }, 80);
+          }
         }));
         this.handles.push(await SpeechRecognition.addListener('listeningState', ({ status }) => {
-          if (status !== 'stopped') return;
-          if (this.partial) { this.finals.push(this.partial + ' '); this.partial = ''; if (!this.aborted) this.emit(); }
-          if (this.continuous && !this.stopped) this.listen();
-          else this.end();
+          if (status !== 'stopped' || this.roundEnded) return;
+          this.roundEnded = true;
+          clearTimeout(this.finalWait);
+          // "stopped" means the speaker paused, not that recognition is done.
+          // onResults follows a moment later and may be the only result we get.
+          this.finalWait = setTimeout(() => {
+            if (!this.ended && this.roundEnded) this.afterRound(this.finalize());
+          }, this.partial ? 250 : 1000);
         }));
-        await this.listen();
+        if (await this.listen()) this.onstart?.();
+        if (!this.ended) this.watchdog();
       } catch (err) {
-        this.onerror?.({ error: ERRORS[err.code] || 'aborted' });
+        if (!this.stopped) this.onerror?.({ error: speechError(err) });
         this.end();
       }
     }
 
     async listen() {
+      clearTimeout(this.finalWait);
+      clearTimeout(this.restartWait);
+      this.finalWait = null;
+      this.restartWait = null;
+      this.roundEnded = false;
       try {
         await SpeechRecognition.start({ language: this.lang, maxResults: 1, partialResults: this.interimResults, popup: false });
-      } catch {
-        // "No match" and similar end one listening round, not the whole dictation.
-        if (!(this.continuous && !this.stopped)) this.end();
+        this.watchMisses = 0;
+        return true;
+      } catch (err) {
+        // The plugin reports recogniser failures to the start call. Keep the
+        // real reason so the page can offer speech settings instead of a
+        // misleading "didn't hear you" every time the microphone is tapped.
+        if (!this.stopped && !this.aborted) this.onerror?.({ error: speechError(err) });
+        this.end();
+        return false;
       }
+    }
+
+    finalize() {
+      const text = String(this.partial || '').trim();
+      this.partial = '';
+      if (!text) return false;
+      this.finals.push(text + ' ');
+      this.lastFinal = text;
+      this.lastFinalAt = Date.now();
+      if (!this.aborted) this.emit();
+      return true;
+    }
+
+    afterRound(hasText) {
+      this.roundEnded = false;
+      clearTimeout(this.finalWait);
+      this.finalWait = null;
+      if (this.ended) return;
+      if (this.stopped) { this.end(); return; }
+      if (!hasText) {
+        this.onerror?.({ error: 'recognizer-failed' });
+        this.end();
+        return;
+      }
+      if (!this.continuous) { this.end(); return; }
+      // Start the next round only after the final result has been delivered.
+      // Restarting at onEndOfSpeech cancels the result we are waiting for.
+      this.restartWait = setTimeout(() => {
+        this.restartWait = null;
+        if (!this.ended && !this.stopped) this.listen();
+      }, 80);
+    }
+
+    // The Android plugin reports errors to the original start() call, not to
+    // the event listeners. Poll the native state so a failed round cannot leave
+    // the page showing "listening" forever.
+    watchdog() {
+      if (this.ended) return;
+      clearInterval(this.watch);
+      this.watch = setInterval(async () => {
+        if (this.ended || this.stopped) return;
+        try {
+          const { listening } = await SpeechRecognition.isListening();
+          if (this.ended || this.stopped) return;
+          if (listening) {
+            this.watchMisses = 0;
+            return;
+          }
+          this.watchMisses += 1;
+          if (this.watchMisses < 3) return;
+          this.onerror?.({ error: this.heard ? 'no-speech' : 'recognizer-failed' });
+          safe(SpeechRecognition.stop());
+          this.end();
+        } catch { /* the next tick can retry */ }
+      }, 700);
     }
 
     end() {
       if (this.ended) return;
       this.ended = true;
+      clearInterval(this.watch);
+      this.watch = null;
+      clearTimeout(this.finalWait);
+      clearTimeout(this.restartWait);
+      clearTimeout(this.endWait);
+      this.finalWait = null;
+      this.restartWait = null;
+      this.endWait = null;
       for (const h of this.handles) safe(h.remove());
       this.handles = [];
       this.onend?.();
@@ -191,7 +320,15 @@ function recognizerClass() {
     stop() {
       this.stopped = true;
       safe(SpeechRecognition.stop());
-      setTimeout(() => this.end(), 1200); // in case the recogniser never reports "stopped"
+      clearTimeout(this.endWait);
+      this.endWait = setTimeout(() => {
+        // A tap-to-send with no text is the recogniser failing silently, not
+        // the learner mumbling. Report the setup problem instead of looping.
+        if (!this.aborted && !this.finals.length && !this.partial) {
+          this.onerror?.({ error: 'recognizer-failed' });
+        }
+        this.end(); // in case the recogniser never reports "stopped"
+      }, 1600);
     }
 
     abort() {

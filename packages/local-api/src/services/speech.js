@@ -150,7 +150,7 @@ export async function purgeExpired(retentionDays = null) {
 }
 
 /** Text of one recorded turn via the configured transcription service. */
-export async function transcribe(payload) {
+export async function transcribe(payload, { signal = null } = {}) {
   payload = isDict(payload) ? payload : {};
   const mime = normaliseMime(payload.mime || 'audio/webm');
   const audio = decodeAudio(payload.audio_base64);
@@ -159,9 +159,9 @@ export async function transcribe(payload) {
   let latency = 0;
   let textValue;
   try {
-    [textValue, latency] = await asr.transcribe(cfg, audio, mime);
+    [textValue, latency] = await asr.transcribe(cfg, audio, mime, 60, signal);
   } catch (err) {
-    status = err instanceof asr.ASRBudgetExceeded ? null : (err instanceof asr.ASRError ? 'error' : 'ok');
+    status = signal?.aborted ? null : (err instanceof asr.ASRBudgetExceeded ? null : (err instanceof asr.ASRError ? 'error' : 'ok'));
     throw err;
   } finally {
     if (status && asr.enabled(cfg)) {

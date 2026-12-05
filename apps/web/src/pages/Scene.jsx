@@ -20,6 +20,7 @@ import { useMediaSrc } from '../local/media.js';
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = isMac ? '⌘' : 'Ctrl';
 const rise = { initial: { opacity: 0, y: 12 }, animate: { opacity: 1, y: 0 }, transition: { type: 'spring', stiffness: 260, damping: 28 } };
+const ASR_SETUP_ERRORS = new Set(['network', 'service-not-allowed', 'language-not-supported', 'recognizer-failed']);
 
 export default function Scene({ id }) {
   const { data, error, reload } = useQuery(`/api/conversations/${id}`);
@@ -62,8 +63,22 @@ function Conversation({ initial }) {
     || live !== null
   );
 
-  const onDictated = (value, err) => {
-    if (err) return toast(err, { tone: 'warn' });
+  const dictError = useRef('');
+  const onDictated = (value, err, code) => {
+    if (err) {
+      dictError.current = err;
+      if (ASR_SETUP_ERRORS.has(code)) {
+        setMode('type');
+        setTimeout(() => field.current?.focus(), 30);
+        return toast(err, {
+          tone: 'warn',
+          duration: 8000,
+          action: { label: '语音设置', onClick: () => go('#settings/voice') },
+        });
+      }
+      return toast(err, { tone: 'warn' });
+    }
+    dictError.current = '';
     setText(value);
   };
   const browserDict = useDictation(onDictated);
@@ -71,6 +86,8 @@ function Conversation({ initial }) {
   const serverDict = useServerDictation(recorder, onDictated, api);
   const dict = serverAsr ? serverDict : browserDict;
   const pendingAudio = useRef(null);
+  const recordingRef = useRef(false);
+  const sendingRef = useRef(false);
 
   useEffect(() => {
     Voice.fast = !!conv.listening;
@@ -114,12 +131,13 @@ function Conversation({ initial }) {
     } catch { /* audio is optional; the text turn is already saved */ }
   };
 
-  const send = async (raw = text) => {
+  const send = async (raw = text, { stopDictation = true } = {}) => {
     const value = String(raw || '').trim();
-    if (!value || busy) return;
+    if (!value || busy || sendingRef.current) return;
+    sendingRef.current = true;
     const audioPromise = pendingAudio.current;
     pendingAudio.current = null;
-    dict.stop();
+    if (stopDictation) dict.stop();
     Voice.stop();
     const clip = audioPromise ? await Promise.race([
       audioPromise.catch(() => null),
@@ -155,13 +173,16 @@ function Conversation({ initial }) {
         }
       }, ctl.signal);
     } catch (err) {
-      if (ctl.signal.aborted) return; // the page was left; nothing to update
+      if (ctl.signal.aborted) { sendingRef.current = false; return; } // the page was left; nothing to update
       toast(err.message, { tone: 'warn' });
       setLive(null);
       setConv(c => ({ ...c, messages: c.messages.filter(m => m !== userMsg && (!userId || m.id !== userId)) }));
       setText(value);
+      setMode('type');
+      setTimeout(() => field.current?.focus(), 30);
     }
     setBusy(false);
+    sendingRef.current = false;
     scrollEnd();
     if (mode === 'type') field.current?.focus();
   };
@@ -171,7 +192,12 @@ function Conversation({ initial }) {
     if (dict.listening || !afterStop.current) return;
     const what = afterStop.current;
     afterStop.current = null;
-    if (what === 'send') send(textRef.current);
+    if (what === 'send') {
+      const value = textRef.current.trim();
+      if (value) send(value, { stopDictation: false });
+      else if (!dictError.current) toast('没听清，请再说一次，或点键盘输入。', { tone: 'warn' });
+      dictError.current = '';
+    }
     else if (what === 'cancel') setText('');
     else if (what === 'edit') { setMode('type'); setTimeout(() => field.current?.focus(), 30); }
     else if (what.use) { setText(what.use); setMode('type'); setTimeout(() => field.current?.focus(), 30); }
@@ -181,6 +207,12 @@ function Conversation({ initial }) {
     if (!dict.listening && recorder.recording) recorder.stop();
   }, [dict.listening, recorder.recording, recorder.stop]);
 
+  useEffect(() => {
+    if (!serverAsr || !recorder.error) return;
+    toast(recorder.error, { tone: 'warn' });
+    if (dict.listening) dict.stop({ discard: true });
+  }, [recorder.error]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Take a suggested line into the text box (if dictation is running, wait for it to stop first).
   const useHint = en => {
     setHint(null);
@@ -188,16 +220,65 @@ function Conversation({ initial }) {
     setText(en); setMode('type'); setTimeout(() => field.current?.focus(), 30);
   };
   const startTalking = () => {
+    dictError.current = '';
     pendingAudio.current = null;
-    if (serverAsr || Voice.recordWhileDictating) recorder.start();
+    recordingRef.current = serverAsr || Voice.recordWhileDictating;
+    if (recordingRef.current) recorder.start();
     dict.toggle(''); // an open hint stays visible while you speak
   };
   const stopTalking = what => {
-    const clip = recorder.stop();
+    const captured = textRef.current;
+    const sendCaptured = what === 'send' && !serverAsr && !!captured.trim();
+    const clip = recordingRef.current ? recorder.stop() : null;
+    recordingRef.current = false;
     pendingAudio.current = what === 'send' ? clip : null;
     afterStop.current = what;
-    dict.stop({ discard: what === 'cancel' }); // a cancelled turn is not sent for recognition
+    dict.stop({ discard: what === 'cancel' || sendCaptured || (what === 'edit' && dict.transcribing) });
+    // On the phone the system recogniser can swallow its final "stopped" event.
+    // If we already have words, send them now instead of waiting for that event.
+    if (sendCaptured) {
+      afterStop.current = null;
+      send(captured, { stopDictation: false });
+    }
   };
+  const switchToText = () => {
+    if (dict.listening) {
+      afterStop.current = null;
+      dict.stop({ discard: true });
+      if (recordingRef.current) recorder.stop();
+      recordingRef.current = false;
+      pendingAudio.current = null;
+    }
+    setMode('type');
+    setTimeout(() => field.current?.focus(), 30);
+  };
+  useEffect(() => {
+    let pauseTimer;
+    const discardOnLeave = () => {
+      if (!dict.listening || dict.starting || recorder.starting) return;
+      afterStop.current = null;
+      dict.stop({ discard: true });
+      if (recordingRef.current) recorder.stop();
+      recordingRef.current = false;
+      pendingAudio.current = null;
+    };
+    const onPause = () => {
+      clearTimeout(pauseTimer);
+      pauseTimer = setTimeout(() => {
+        if (document.visibilityState === 'hidden') discardOnLeave();
+      }, 80);
+    };
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') discardOnLeave();
+    };
+    window.addEventListener('parley:pause', onPause);
+    document.addEventListener('visibilitychange', onHidden);
+    return () => {
+      clearTimeout(pauseTimer);
+      window.removeEventListener('parley:pause', onPause);
+      document.removeEventListener('visibilitychange', onHidden);
+    };
+  }, [dict.listening, dict.starting, recorder.starting]); // eslint-disable-line react-hooks/exhaustive-deps
   const interrupt = () => {
     Voice.stop();
     if (mode === 'voice' && !dict.listening) startTalking();
@@ -260,7 +341,10 @@ function Conversation({ initial }) {
   }
 
   const status = dict.listening ? 'listening' : partnerSpeaking ? 'speaking' : busy ? 'thinking' : ended || !active ? 'done' : 'yours';
-  const statusText = { listening: '在听你说', speaking: `${p.name} 正在说`, thinking: `${p.name} 在想怎么回`, done: '对话已结束', yours: '轮到你了' }[status];
+  const statusText = {
+    listening: dict.transcribing ? '正在识别你说的话' : '在听你说',
+    speaking: `${p.name} 正在说`, thinking: `${p.name} 在想怎么回`, done: '对话已结束', yours: '轮到你了',
+  }[status];
   const lastPartner = [...conv.messages].reverse().find(m => m.role === 'partner')?.id;
 
   return (
@@ -333,9 +417,9 @@ function Conversation({ initial }) {
               </AnimatePresence>
 
               {mode === 'voice' ? (
-                <VoiceDock listening={dict.listening} text={text} interim={dict.interim} busy={busy} name={p.name} hintOpen={!!hint}
+                <VoiceDock listening={dict.listening} transcribing={!!dict.transcribing} text={text} interim={dict.interim} busy={busy} name={p.name} hintOpen={!!hint}
                   onStart={startTalking} onSend={() => stopTalking('send')} onCancel={() => stopTalking('cancel')} onEdit={() => stopTalking('edit')}
-                  onHint={() => (hint ? setHint(null) : askHint())} onKeyboard={() => { setMode('type'); setTimeout(() => field.current?.focus(), 30); }} />
+                  onHint={() => (hint ? setHint(null) : askHint())} onKeyboard={switchToText} />
               ) : (
                 <motion.div {...rise}>
                   <form className={cx('composer-box', dict.listening && 'listening')} onSubmit={e => { e.preventDefault(); send(); }}>
@@ -444,11 +528,11 @@ function Waveform({ active, size }) {
 }
 
 /* Voice-first input: one big mic. Tap to talk, tap again to send. */
-function VoiceDock({ listening, text, interim, busy, name, hintOpen, onStart, onSend, onCancel, onEdit, onHint, onKeyboard }) {
+function VoiceDock({ listening, transcribing, text, interim, busy, name, hintOpen, onStart, onSend, onCancel, onEdit, onHint, onKeyboard }) {
   const mobile = useMobile();
   const { settings: voiceSettings } = useSettings();
   // On phones the recogniser owns the microphone; metering it at the same time would fail.
-  const level = useMicLevel(listening && (!!voiceSettings?.asr_ready || Voice.recordWhileDictating));
+  const level = useMicLevel(listening && !transcribing && (!!voiceSettings?.asr_ready || Voice.recordWhileDictating));
   const smooth = useSpring(level, { stiffness: 300, damping: 24 });
   const halo = useTransform(smooth, [0, 1], [1, 1.9]);
   const haloOpacity = useTransform(smooth, [0, 0.05, 1], [0, 0.35, 0.6]);
@@ -458,7 +542,11 @@ function VoiceDock({ listening, text, interim, busy, name, hintOpen, onStart, on
         <AnimatePresence mode="wait">
           {listening ? (
             <motion.p key="live" className={cx('draft-text', !text && 'empty')} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-              {text ? <>{text.slice(0, text.length - (interim?.length || 0))}<span className="interim">{interim}</span></> : '说吧，我在听…'}
+              {transcribing
+                ? '正在识别你说的内容…'
+                : text
+                  ? <>{text.slice(0, text.length - (interim?.length || 0))}<span className="interim">{interim}</span></>
+                  : '说吧，我在听…'}
             </motion.p>
           ) : (
             <motion.p key="idle" className="draft-hint" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -481,10 +569,10 @@ function VoiceDock({ listening, text, interim, busy, name, hintOpen, onStart, on
             <motion.span className="mic-halo" style={{ scale: halo, opacity: haloOpacity }} />
             <span className="mic-breath" /><span className="mic-breath b2" />
           </>}
-          <motion.button type="button" className={cx('mic-big', listening && 'on')} disabled={busy && !listening}
+          <motion.button type="button" className={cx('mic-big', listening && 'on')} disabled={transcribing || (busy && !listening)}
             aria-label={listening ? '说完了，发送' : '开始说'} onClick={listening ? onSend : onStart}
             whileTap={{ scale: 0.92 }} transition={{ type: 'spring', stiffness: 500, damping: 26 }}>
-            {busy && !listening ? <Spinner /> : listening ? <LuArrowUp /> : <LuMic />}
+            {transcribing ? <Spinner /> : busy && !listening ? <Spinner /> : listening ? <LuArrowUp /> : <LuMic />}
           </motion.button>
         </div>
 
@@ -497,7 +585,7 @@ function VoiceDock({ listening, text, interim, busy, name, hintOpen, onStart, on
         </AnimatePresence>
       </div>
       <p className="voice-caption">
-        {listening ? '说完点中间的按钮发送' : mobile ? '点一下开始，再点一下发送' : <><Kbd>{MOD} M</Kbd> 开始 / 发送</>}
+        {transcribing ? '正在把这句话转成文字…' : listening ? '说完点中间的按钮发送' : mobile ? '点一下开始，再点一下发送' : <><Kbd>{MOD} M</Kbd> 开始 / 发送</>}
         {listening && <button type="button" className="caption-link" onClick={onHint}>{hintOpen ? '收起提示' : '看提示'}</button>}
       </p>
     </div>

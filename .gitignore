@@ -26,6 +26,9 @@ __pycache__/
 .env
 .env.*
 !.env.example
+*.jks
+*.keystore
+keystore.properties
 
 # Misc
 *.log

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-export async function api(path, body) {
+export async function api(path, body, { signal } = {}) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
   let res;
-  try { res = await fetch(path, opt); }
-  catch { throw new Error('连不上 Parley 服务。请确认终端里的 ./parley dev 或 ./parley start 还在运行。'); }
+  try { res = await fetch(path, { ...opt, signal }); }
+  catch (err) {
+    if (signal?.aborted || err?.name === 'AbortError') throw err;
+    throw new Error('连不上 Parley 服务。请确认终端里的 ./parley dev 或 ./parley start 还在运行。');
+  }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.auth) signedOut();
   if (!res.ok) {

@@ -141,22 +141,30 @@ export function sentenceFeeder(opts) {
 }
 
 const DICTATION_ERRORS = {
-  'not-allowed': '需要允许浏览器使用麦克风',
+  'not-allowed': '需要允许使用麦克风',
   'audio-capture': '没有找到可用的麦克风',
-  // Chrome sends the audio to Google for recognition; that fails on networks that cannot reach it.
-  network: '浏览器的语音识别连不上服务（Chrome 需要能访问 Google，国内网络下通常不行）。可以在“设置 → 语音”里改用语音识别服务，或者先打字。',
-  'service-not-allowed': '这个浏览器不允许使用语音识别。可以在“设置 → 语音”里改用语音识别服务，或者先打字。',
-  'language-not-supported': '这个浏览器不支持英文语音识别。可以在“设置 → 语音”里改用语音识别服务。',
+  network: '语音识别连不上服务。请检查网络，或到“设置 → 语音”改用第三方识别服务；也可以先点键盘输入。',
+  'no-speech': '没有听清，再说一次，或点键盘输入。',
+  'service-not-allowed': '这台设备没有可用的语音识别服务。请到“设置 → 语音”配置识别服务，或先用键盘输入。',
+  'language-not-supported': '这台设备缺少英文语音识别。请到“设置 → 语音”配置识别服务，或先用键盘输入。',
+  'recognizer-failed': '系统语音识别没有返回结果。请再说一次；如果反复出现，到“设置 → 语音”配置识别服务，或先用键盘输入。',
+  'recognizer-busy': '语音识别正在被占用，稍等几秒再试，或先用键盘输入。',
 };
 
 /* Dictation into a text value. Returns { supported, listening, interim, toggle, stop }. */
 export function useDictation(onText) {
   const recRef = useRef(null);
   const [listening, setListening] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [interim, setInterim] = useState('');
   const cb = useRef(onText);
   cb.current = onText;
-  const stop = useCallback(() => { recRef.current && recRef.current.stop(); }, []);
+  const stop = useCallback(({ discard = false } = {}) => {
+    const rec = recRef.current;
+    if (!rec) return;
+    if (discard && typeof rec.abort === 'function') rec.abort();
+    else rec.stop();
+  }, []);
   const toggle = useCallback((base = '') => {
     if (!Voice.Rec) return;
     if (recRef.current) { recRef.current.stop(); return; }
@@ -164,6 +172,7 @@ export function useDictation(onText) {
     const rec = new Voice.Rec();
     rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
     const prefix = base ? base.replace(/\s*$/, ' ') : '';
+    rec.onstart = () => setStarting(false);
     rec.onresult = e => {
       let fin = '', tmp = '';
       for (const r of e.results) (r.isFinal ? (fin += r[0].transcript) : (tmp += r[0].transcript));
@@ -171,16 +180,25 @@ export function useDictation(onText) {
       cb.current((prefix + fin + tmp).replace(/\s+/g, ' ').trimStart());
     };
     rec.onerror = e => {
+      setStarting(false);
       const message = DICTATION_ERRORS[e.error];
-      if (message) cb.current(null, message);
+      if (message) cb.current(null, message, e.error);
     };
-    rec.onend = () => { recRef.current = null; setListening(false); setInterim(''); };
+    rec.onend = () => { recRef.current = null; setStarting(false); setListening(false); setInterim(''); };
     recRef.current = rec;
-    rec.start();
-    setListening(true);
+    setStarting(true);
+    try {
+      rec.start();
+      setListening(true);
+    } catch {
+      recRef.current = null;
+      setStarting(false);
+      setListening(false);
+      cb.current(null, '无法开始语音识别，请检查麦克风权限。', 'recognizer-failed');
+    }
   }, []);
   useEffect(() => () => recRef.current && recRef.current.abort(), []);
-  return { supported: !!Voice.Rec, listening, interim, toggle, stop };
+  return { supported: !!Voice.Rec, listening, starting, interim, toggle, stop };
 }
 
 /* Records the same voice turn that dictation transcribes.  The clip is kept
@@ -189,8 +207,10 @@ export function useVoiceRecorder() {
   const recorderRef = useRef(null);
   const streamRef = useRef(null);
   const promiseRef = useRef(null);
+  const resolveRef = useRef(null);
   const wantedRef = useRef(false);
   const startingRef = useRef(false);
+  const [starting, setStarting] = useState(false);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState('');
   const supported = typeof window !== 'undefined'
@@ -198,24 +218,31 @@ export function useVoiceRecorder() {
     && typeof window.MediaRecorder !== 'undefined';
 
   const stop = useCallback(() => {
+    const active = !!recorderRef.current || startingRef.current;
+    const clip = promiseRef.current;
     wantedRef.current = false;
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== 'inactive') {
       try { recorder.stop(); } catch { /* already stopping */ }
     }
-    return promiseRef.current;
+    return active ? clip : null;
   }, []);
 
   const start = useCallback(async () => {
     if (!supported || recorderRef.current || startingRef.current) return null;
     wantedRef.current = true;
     startingRef.current = true;
+    setStarting(true);
     promiseRef.current = null; // never hand out the previous turn's clip
     setError('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       startingRef.current = false;
+      setStarting(false);
       if (!wantedRef.current) {
+        resolveRef.current?.(null);
+        resolveRef.current = null;
+        promiseRef.current = null;
         stream.getTracks().forEach(track => track.stop());
         return null;
       }
@@ -230,7 +257,7 @@ export function useVoiceRecorder() {
       let raf = 0;
       let audioContext = null;
       let resolveClip;
-      promiseRef.current = new Promise(resolve => { resolveClip = resolve; });
+      promiseRef.current = new Promise(resolve => { resolveClip = resolve; resolveRef.current = resolve; });
 
       const cleanup = () => {
         cancelAnimationFrame(raf);
@@ -293,17 +320,23 @@ export function useVoiceRecorder() {
           pauses,
         };
         resolveClip(clip);
+        resolveRef.current = null;
+        promiseRef.current = null;
       };
       recorder.start(250);
       setRecording(true);
       return promiseRef.current;
     } catch (err) {
       startingRef.current = false;
-      setError(err?.name === 'NotAllowedError' ? '需要允许浏览器使用麦克风' : '录音暂时不可用');
+      setStarting(false);
+      setError(err?.name === 'NotAllowedError' ? '需要允许使用麦克风' : '录音暂时不可用');
       streamRef.current?.getTracks().forEach(track => track.stop());
       streamRef.current = null;
       recorderRef.current = null;
       setRecording(false);
+      resolveRef.current?.(null);
+      resolveRef.current = null;
+      promiseRef.current = null;
       return null;
     }
   }, [supported]);
@@ -314,7 +347,7 @@ export function useVoiceRecorder() {
     if (recorder && recorder.state !== 'inactive') recorder.stop();
   }, []);
 
-  return { start, stop, recording, error, supported };
+  return { start, stop, starting, recording, error, supported };
 }
 
 export function blobToBase64(blob) {
@@ -506,38 +539,75 @@ export function useMicLevel(active) {
    Works wherever the service is reachable and keeps the learner's own words. */
 export function useServerDictation(recorder, onText, api) {
   const [listening, setListening] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [interim, setInterim] = useState('');
   const baseRef = useRef('');
   const activeRef = useRef(false);
+  const runRef = useRef(0);
+  const abortRef = useRef(null);
   const cb = useRef(onText);
   cb.current = onText;
 
+  const abort = useCallback(() => {
+    const ctl = abortRef.current;
+    abortRef.current = null;
+    ctl?.abort();
+  }, []);
+
   const stop = useCallback(async ({ discard = false } = {}) => {
-    if (!activeRef.current) return;
+    if (!activeRef.current && !discard) return;
     activeRef.current = false;
+    const run = ++runRef.current;
+    if (discard) {
+      abort();
+      setListening(false); setTranscribing(false); setInterim('');
+    }
     const clip = await recorder.stop();
-    if (discard || !clip?.blob?.size) { setListening(false); setInterim(''); return; }
+    if (discard || run !== runRef.current) {
+      if (run === runRef.current) { setListening(false); setTranscribing(false); setInterim(''); }
+      return;
+    }
+    if (!clip?.blob?.size) { setListening(false); setTranscribing(false); setInterim(''); return; }
+    setTranscribing(true);
     setInterim('正在识别…');
+    const ctl = new AbortController();
+    abortRef.current = ctl;
     try {
       const audio_base64 = await blobToBase64(clip.blob);
-      const out = await api('/api/asr', { audio_base64, mime: clip.mime });
+      if (run !== runRef.current || ctl.signal.aborted) return;
+      const out = await api('/api/asr', { audio_base64, mime: clip.mime }, { signal: ctl.signal });
+      if (run !== runRef.current) return;
       cb.current((baseRef.current + out.text).replace(/\s+/g, ' ').trimStart());
     } catch (err) {
+      if (run !== runRef.current || ctl.signal.aborted || err?.name === 'AbortError') return;
       cb.current(null, err.message || '语音识别失败');
     } finally {
-      setInterim('');
-      setListening(false);
+      if (abortRef.current === ctl) abortRef.current = null;
+      if (run === runRef.current) { setInterim(''); setListening(false); setTranscribing(false); }
     }
-  }, [recorder, api]);
+  }, [recorder, api, abort]);
 
   const toggle = useCallback((base = '') => {
     if (activeRef.current) { stop(); return; }
+    if (!recorder.supported) {
+      cb.current(null, '这台设备暂时不能录音，请先用键盘输入。');
+      return;
+    }
+    abort();
     Voice.stop();
     baseRef.current = base ? base.replace(/\s*$/, ' ') : '';
+    runRef.current += 1;
     activeRef.current = true;
     recorder.start(); // no-op when the page already started this turn's recording
+    setTranscribing(false);
     setListening(true);
-  }, [recorder, stop]);
+  }, [recorder, stop, abort]);
 
-  return { supported: recorder.supported, listening, interim, toggle, stop };
+  useEffect(() => () => {
+    abort();
+    activeRef.current = false;
+    runRef.current += 1;
+  }, [abort]);
+
+  return { supported: recorder.supported, listening, transcribing, interim, toggle, stop };
 }

@@ -7,10 +7,10 @@ import { LOCAL, NATIVE } from '../local/mode.js';
 import { exportBackup } from '../local/media.js';
 import { Voice } from '../lib/voice.js';
 import { THEME_MODES, THEME_PRESETS } from '../lib/theme.js';
+import { LEVELS } from '../lib/levels.js';
 import { Button, LinkButton, PageHead, Segmented, Select, Spinner, Switch, Tabs, TextField, useToast } from '@parley/ui';
-import { LEVELS } from './Onboarding.jsx';
 import { useAuth } from '../lib/auth.js';
-import { cx, go } from '../lib/util.jsx';
+import { cx, go, useMobile } from '../lib/util.jsx';
 import '../styles/cost.css';
 
 const TABS = [['model', '模型'], ['voice', '语音'], ['appearance', '外观'], ['practice', '练习'], ['me', '关于你'], ['data', LOCAL ? '数据' : '账户与数据']];
@@ -109,6 +109,7 @@ function RestoreBackup() {
 
 export default function Settings({ tab }) {
   const { settings: s, save } = useSettings();
+  const mobile = useMobile();
   const toast = useToast();
   const [saved, setSaved] = useState(null);
   const cur = TABS.some(t => t[0] === tab) ? tab : 'model';
@@ -194,11 +195,13 @@ export default function Settings({ tab }) {
               </div>
             </div>
             <RecordingsCard s={s} put={put} />
-            <div className="settings-card">
-              <h3>首次引导</h3>
-              <p className="muted small">重新走一遍接入模型和填写个人情况的引导。</p>
-              <Button onClick={async () => { await put({ onboarded: false, onboarding_step: 0 }); location.reload(); }}>重新开始引导</Button>
-            </div>
+            {!NATIVE && !mobile && (
+              <div className="settings-card">
+                <h3>首次引导</h3>
+                <p className="muted small">重新走一遍接入模型和填写个人情况的引导。</p>
+                <Button onClick={async () => { await put({ onboarded: false, onboarding_step: 0 }); location.reload(); }}>重新开始引导</Button>
+              </div>
+            )}
           </>}
         </motion.div>
       </div>
@@ -361,10 +364,19 @@ function AsrCard({ s, put }) {
         把你说的英文转成文字。浏览器自带的识别在 Chrome 里需要能访问 Google，国内网络下通常用不了；
         它还会把说错的句子“自动修顺”，批改就看不到你的错误。换成识别服务后，每句话说完会把录音发给它转写，原样保留你说的内容。
       </p>
+      {NATIVE && p === 'browser' && (
+        <>
+          <p className="notice">手机系统识别依赖 Google 语音服务，国内大部分手机会一直返回“没有听清”。建议改用硅基流动 SenseVoice。</p>
+          <Button size="sm" onClick={() => put({ asr_provider: 'siliconflow' })}>改用硅基流动</Button>
+        </>
+      )}
       {p !== 'browser' && !s.asr_ready && <p className="notice">还没有填写 API key，暂时仍使用浏览器自带的识别。</p>}
       <div className="form-grid">
         <Select className="full" label="识别服务" value={p} onChange={v => put({ asr_provider: v })}
-          options={Object.entries(presets).map(([k, v]) => ({ value: k, label: v.label }))} />
+          options={Object.entries(presets).map(([k, v]) => ({
+            value: k,
+            label: NATIVE && k === 'browser' ? '手机系统语音（国内通常不可用）' : v.label,
+          }))} />
         {p !== 'browser' && <>
           <AutoField label="API 地址" value={s.asr_base_url} onSave={v => put({ asr_base_url: v })} />
           <AutoField label="模型" value={s.asr_model} onSave={v => put({ asr_model: v })}
@@ -372,6 +384,11 @@ function AsrCard({ s, put }) {
           <TextField label="API key" type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)}
             placeholder={s.asr_api_key_set ? `已保存：${s.asr_api_key_hint}` : p === 'siliconflow' ? '在硅基流动控制台创建的 API key' : 'API key'}
             onBlur={saveKey} />
+          {p === 'siliconflow' && !s.asr_api_key_set && (
+            <LinkButton size="sm" variant="ghost" href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noreferrer">
+              打开硅基流动控制台创建 key
+            </LinkButton>
+          )}
         </>}
       </div>
     </div>
@@ -412,6 +429,7 @@ function VoiceTab({ s, put }) {
   };
   return (
     <>
+      <AsrCard s={s} put={put} />
       <div className="settings-card">
         <h3>朗读引擎</h3>
         <p className="muted small">对方说话的声音。默认 DeepSeek，和对话共用同一个 key。想要每个角色声音都不同、带情绪，可以换成 ElevenLabs。</p>
@@ -443,7 +461,6 @@ function VoiceTab({ s, put }) {
           <Button loading={busy === 'load'} onClick={loadVoices} style={{ marginTop: 8 }}>从我的 ElevenLabs 账户加载音色</Button>
         </>}
       </div>
-      <AsrCard s={s} put={put} />
       <div className="settings-card">
         <h3>播放</h3>
         <Switch checked={s.tts_auto} onChange={v => put({ tts_auto: v })} label="自动朗读对方说的话" description="先听再回答，更接近真实对话。回复会一边生成一边逐句朗读。" />

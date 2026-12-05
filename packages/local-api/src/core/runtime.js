@@ -28,15 +28,19 @@ export function configureRuntime(parts) {
 export function fetchHttp(fetchImpl = globalThis.fetch.bind(globalThis)) {
   return {
     fetch: fetchImpl,
-    async request(url, { method = 'GET', headers = {}, body, timeout = 120000 } = {}) {
+    async request(url, { method = 'GET', headers = {}, body, timeout = 120000, signal = null } = {}) {
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), timeout);
+      const cancel = () => ctl.abort(signal?.reason);
+      if (signal?.aborted) cancel();
+      else signal?.addEventListener?.('abort', cancel, { once: true });
       try {
         const res = await fetchImpl(url, { method, headers, body, signal: ctl.signal });
         const bytes = new Uint8Array(await res.arrayBuffer());
         return { status: res.status, headers: Object.fromEntries(res.headers.entries()), body: bytes };
       } finally {
         clearTimeout(timer);
+        signal?.removeEventListener?.('abort', cancel);
       }
     },
   };

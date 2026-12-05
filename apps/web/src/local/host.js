@@ -107,15 +107,56 @@ function base64ToBytes(b64) {
   return out;
 }
 
+function bytesToBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+
+function abortFailure(signal) {
+  return signal?.reason instanceof Error
+    ? signal.reason
+    : new DOMException('The operation was aborted.', 'AbortError');
+}
+
+/* The local API is an in-page promise, not a browser fetch. Race it against the
+   Request's signal so callers stop waiting even when the work cannot be killed. */
+function abortable(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortFailure(signal));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortFailure(signal));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      value => { signal.removeEventListener('abort', onAbort); resolve(value); },
+      err => { signal.removeEventListener('abort', onAbort); reject(err); },
+    );
+  });
+}
+
 const http = {
   native: NATIVE,
   fetch: realFetch,
-  async request(url, { method = 'GET', headers = {}, body, timeout = 120000 } = {}) {
-    if (NATIVE && (body === undefined || typeof body === 'string')) {
-      const res = await CapacitorHttp.request({
-        url, method, headers, data: body, responseType: 'arraybuffer',
+  async request(url, { method = 'GET', headers = {}, body, timeout = 120000, signal = null } = {}) {
+    if (NATIVE) {
+      if (signal?.aborted) throw abortFailure(signal);
+      let data = body;
+      let dataType;
+      if (body instanceof Uint8Array || body instanceof ArrayBuffer) {
+        data = bytesToBase64(body instanceof Uint8Array ? body : new Uint8Array(body));
+        dataType = 'file';
+      } else if (body !== undefined && typeof body !== 'string') {
+        data = JSON.stringify(body);
+      }
+      const req = CapacitorHttp.request({
+        url, method, headers, data, dataType, responseType: 'arraybuffer',
         connectTimeout: Math.min(timeout, 30000), readTimeout: timeout, disableRedirects: false,
       });
+      // CapacitorHttp has no cancel API; stop waiting here, and let the native
+      // request finish harmlessly in the background if the page leaves.
+      const res = await abortable(req, signal);
       const lower = Object.fromEntries(Object.entries(res.headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
       let bytes;
       if (typeof res.data === 'string') {
@@ -126,11 +167,15 @@ const http = {
     }
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeout);
+    const cancel = () => ctl.abort(signal?.reason);
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener?.('abort', cancel, { once: true });
     try {
       const res = await realFetch(url, { method, headers, body, signal: ctl.signal });
       return { status: res.status, headers: Object.fromEntries(res.headers.entries()), body: new Uint8Array(await res.arrayBuffer()) };
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener?.('abort', cancel);
     }
   },
 };
@@ -158,7 +203,8 @@ export function startLocal() {
     window.fetch = (input, init) => {
       const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, location.href);
       if (url.origin === location.origin && url.pathname.startsWith('/api/')) {
-        return handle(new Request(url, init ?? (input instanceof Request ? input : undefined)));
+        const request = new Request(url, init ?? (input instanceof Request ? input : undefined));
+        return abortable(handle(request), request.signal);
       }
       return realFetch(input, init);
     };

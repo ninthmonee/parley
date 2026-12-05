@@ -71,6 +71,7 @@ try {
   check('device connected', adb('devices').split('\n').some(l => /\tdevice$/.test(l)), adb('shell', 'getprop', 'ro.build.version.release'));
   adb('install', '-r', '-t', APK);
   check('APK installed', adb('shell', 'pm', 'path', APP).startsWith('package:'));
+  check('APK is 1.1', adb('shell', 'dumpsys', 'package', APP).includes('versionName=1.1'));
   adb('shell', 'pm', 'grant', APP, 'android.permission.RECORD_AUDIO');
 
   const started = Date.now();
@@ -126,12 +127,170 @@ try {
   await page.waitForSelector('.dock, .stage-top', { timeout: 20000 });
   await sleep(2500);
   screen('scene');
+  const micClear = await page.evaluate(() => {
+    const mic = document.querySelector('.mic-big');
+    if (!mic) return false;
+    const r = mic.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return top === mic || mic.contains(top);
+  });
+  check('voice button is not covered by the tour', micClear);
+
+  // Emulate the system recogniser's partial result, then send immediately.
+  // The turn must not depend on the recogniser sending a final "stopped" event.
+  await page.evaluate(() => {
+    window.__parleySpeechListeners = [];
+    const original = window.Capacitor.toNative;
+    window.Capacitor.toNative = function (plugin, method, options, callback) {
+      const id = original.call(this, plugin, method, options, callback);
+      if (plugin === 'SpeechRecognition' && method === 'addListener') {
+        window.__parleySpeechListeners.push({ eventName: options?.eventName, id });
+      }
+      return id;
+    };
+  });
+  await page.click('.mic-big');
+  await page.waitForFunction(() => window.__parleySpeechListeners?.some(l => l.eventName === 'partialResults'), { timeout: 10000 });
+  await sleep(500);
+  const speechIds = await page.evaluate(() => Object.fromEntries(
+    window.__parleySpeechListeners.filter(l => l.eventName).map(l => [l.eventName, l.id]),
+  ));
+  await page.evaluate(ids => {
+    window.Capacitor.fromNative({
+      callbackId: ids.partialResults, pluginId: 'SpeechRecognition', methodName: 'partialResults',
+      success: true, data: { matches: ['I can have the dashboard ready by Friday.'] }, save: true,
+    });
+  }, speechIds);
+  await sleep(300);
+  await page.click('.mic-big');
+  await page.waitForFunction(() => [...document.querySelectorAll('.line.user .said')]
+    .some(el => el.textContent.includes('dashboard ready by Friday')), { timeout: 5000 });
+  check('voice turn sends without a final recogniser event', true);
+  await sleep(1200);
+  screen('voice-sent');
+
+  // Android often emits onEndOfSpeech first and the only recognised text later.
+  // Do not restart the native recogniser and discard that final result.
+  await page.waitForFunction(() => {
+    const mic = document.querySelector('.mic-big');
+    return mic && !mic.disabled && !mic.classList.contains('on');
+  }, { timeout: 20000 });
+  await page.evaluate(() => { window.__parleySpeechListeners = []; });
+  await page.click('.mic-big');
+  await page.waitForFunction(() => window.__parleySpeechListeners?.some(l => l.eventName === 'partialResults'), { timeout: 10000 });
+  await sleep(300);
+  const finalOnlyIds = await page.evaluate(() => Object.fromEntries(
+    window.__parleySpeechListeners.filter(l => l.eventName).map(l => [l.eventName, l.id]),
+  ));
+  const finalOnlyLine = 'I have already tested the edge cases on my phone.';
+  await page.evaluate(({ ids, line }) => {
+    window.Capacitor.fromNative({
+      callbackId: ids.listeningState, pluginId: 'SpeechRecognition', methodName: 'listeningState',
+      success: true, data: { status: 'stopped' }, save: true,
+    });
+    setTimeout(() => window.Capacitor.fromNative({
+      callbackId: ids.partialResults, pluginId: 'SpeechRecognition', methodName: 'partialResults',
+      success: true, data: { matches: [line] }, save: true,
+    }), 300);
+  }, { ids: finalOnlyIds, line: finalOnlyLine });
+  await page.waitForFunction(line => document.querySelector('.draft-text')?.textContent.includes(line), { timeout: 4000 }, finalOnlyLine);
+  const finalOnlyStillListening = await page.$eval('.mic-big', el => el.classList.contains('on') && !el.disabled);
+  check('final result after end-of-speech is kept', finalOnlyStillListening);
+  await page.click('.mic-big');
+  await page.waitForFunction(line => [...document.querySelectorAll('.line.user .said')]
+    .some(el => el.textContent.includes(line)), { timeout: 5000 }, finalOnlyLine);
+  await sleep(1200);
+
+  // Android can repeat the final result after the "stopped" event. Keep one copy.
+  await page.waitForFunction(() => {
+    const mic = document.querySelector('.mic-big');
+    return mic && !mic.disabled && !mic.classList.contains('on');
+  }, { timeout: 20000 });
+  await page.evaluate(() => { window.__parleySpeechListeners = []; });
+  await page.click('.mic-big');
+  await page.waitForFunction(() => window.__parleySpeechListeners?.some(l => l.eventName === 'partialResults'), { timeout: 10000 });
+  await sleep(300);
+  const duplicateIds = await page.evaluate(() => Object.fromEntries(
+    window.__parleySpeechListeners.filter(l => l.eventName).map(l => [l.eventName, l.id]),
+  ));
+  const repeatedLine = 'I can have the dashboard ready by Friday.';
+  await page.evaluate(({ ids, line }) => {
+    const event = (methodName, data) => window.Capacitor.fromNative({
+      callbackId: ids[methodName], pluginId: 'SpeechRecognition', methodName,
+      success: true, data, save: true,
+    });
+    event('partialResults', { matches: [line] });
+    event('listeningState', { status: 'stopped' });
+    event('partialResults', { matches: [line] });
+  }, { ids: duplicateIds, line: repeatedLine });
+  await page.waitForFunction(line => document.querySelector('.draft-text')?.textContent.includes(line), { timeout: 5000 }, repeatedLine);
+  await sleep(300);
+  const draft = await page.$eval('.draft-text', el => el.textContent.trim());
+  check('duplicate final result is ignored', draft === repeatedLine, draft);
+  const usersBefore = await page.$$eval('.line.user .said', els => els.length);
+  await page.click('.mic-big');
+  await page.waitForFunction(n => document.querySelectorAll('.line.user .said').length === n + 1, { timeout: 5000 }, usersBefore);
+  const sent = await page.$$eval('.line.user .said', els => els.at(-1)?.textContent.trim());
+  check('duplicate turn is sent once', sent === repeatedLine, sent);
+
+  // A recogniser that never reports an event must return to idle, not stay "listening".
+  await page.waitForFunction(() => {
+    const mic = document.querySelector('.mic-big');
+    return mic && !mic.disabled && !mic.classList.contains('on');
+  }, { timeout: 20000 });
+  await page.evaluate(() => {
+    const cap = window.Capacitor;
+    if (!cap.__parleyNativePromise) {
+      cap.__parleyNativePromise = cap.nativePromise;
+      cap.nativePromise = function (plugin, method, options) {
+        if (window.__parleySpeechStartError && plugin === 'SpeechRecognition' && method === 'start') {
+          return Promise.reject(new Error('Network error'));
+        }
+        if (window.__parleyForceRecognizerIdle && plugin === 'SpeechRecognition' && method === 'isListening') {
+          return Promise.resolve({ listening: false });
+        }
+        return cap.__parleyNativePromise.call(this, plugin, method, options);
+      };
+    }
+    window.__parleyForceRecognizerIdle = true;
+  });
+  await page.click('.mic-big');
+  await page.waitForFunction(() => document.body.textContent.includes('系统语音识别没有返回结果'), { timeout: 6000 });
+  await page.waitForSelector('textarea', { timeout: 4000 });
+  check('silent recogniser failure opens the typing fallback', true);
+  await page.evaluate(() => { window.__parleyForceRecognizerIdle = false; });
+
+  // A recogniser start failure must name the likely cause and offer settings,
+  // not keep showing the generic "didn't hear you" on every tap.
+  await page.evaluate(() => document.querySelector('.toast-close')?.click());
+  const backToVoice = await page.$('button[aria-label="回到语音"]');
+  if (backToVoice) await backToVoice.click();
+  await page.waitForSelector('.mic-big', { timeout: 5000 });
+  await page.evaluate(() => { window.__parleySpeechStartError = true; });
+  await page.click('.mic-big');
+  await page.waitForFunction(() => document.body.textContent.includes('语音识别连不上服务'), { timeout: 6000 });
+  const speechHelp = await page.evaluate(() => ({
+    typing: !!document.querySelector('textarea'),
+    action: [...document.querySelectorAll('.toast-action')].some(el => el.textContent.includes('语音设置')),
+  }));
+  check('recogniser start failure explains the setup and opens typing', speechHelp.typing && speechHelp.action, JSON.stringify(speechHelp));
+  await page.evaluate(() => { window.__parleySpeechStartError = false; });
+
   const keyboardBtn = await page.$('button[aria-label*="打字"], button[aria-label*="键盘"]');
   if (keyboardBtn) await keyboardBtn.click();
   await page.waitForSelector('textarea', { timeout: 10000 });
   await page.focus('textarea');
   await sleep(800);
   screen('keyboard-open');
+  const toastClear = await page.evaluate(() => {
+    const toast = document.querySelector('[data-sonner-toast]');
+    const composer = document.querySelector('.composer-box');
+    if (!toast || !composer) return true;
+    const a = toast.getBoundingClientRect();
+    const b = composer.getBoundingClientRect();
+    return a.bottom <= b.top || a.top >= b.bottom;
+  });
+  check('toast does not cover the composer', toastClear);
   await page.type('textarea', 'Yesterday I go to the office and I am agree with the plan.');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelectorAll('.line.partner').length >= 2, { timeout: 20000 });
@@ -157,6 +316,13 @@ try {
     await page.evaluate(t => { location.hash = '#' + t; }, tab);
     await sleep(1600);
     screen(tab.replace(/\//g, '-'));
+    if (tab === 'settings/voice') {
+      const setup = await page.evaluate(() => ({
+        first: document.querySelector('.settings-card h3')?.textContent.trim(),
+        recommend: [...document.querySelectorAll('button')].some(b => b.textContent.includes('改用硅基流动')),
+      }));
+      check('voice settings start with speech recognition', setup.first === '语音识别' && setup.recommend, JSON.stringify(setup));
+    }
   }
 
   // Native dark theme: system bars follow the page.

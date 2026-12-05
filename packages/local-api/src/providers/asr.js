@@ -64,7 +64,7 @@ export function multipart(fields, audio, mime) {
 export const cleanText = textValue => String(textValue ?? '').replace(TAGS, '').replace(/\s+/g, ' ').trim();
 
 /** [text, latencyMs] for one recorded turn; audio is a Uint8Array. */
-export async function transcribe(cfg, audio, mime, timeout = 60) {
+export async function transcribe(cfg, audio, mime, timeout = 60, signal = null) {
   if (!enabled(cfg)) throw new ASRError('当前使用系统自带的语音识别。');
   const key = String(cfg.asr_api_key || '').trim();
   if (!key) throw new ASRError('还没有填写语音识别服务的 API key。');
@@ -78,9 +78,10 @@ export async function transcribe(cfg, audio, mime, timeout = 60) {
   let res;
   try {
     res = await rt.http.request(url, {
-      method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': contentType }, body, timeout: timeout * 1000,
+      method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': contentType }, body, timeout: timeout * 1000, signal,
     });
   } catch (err) {
+    if (signal?.aborted) throw err;
     throw new ASRError(`连不上语音识别服务：${err?.name === 'AbortError' ? '超时' : (err?.message || err)}`);
   }
   const raw = new TextDecoder().decode(res.body);

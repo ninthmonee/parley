@@ -247,7 +247,8 @@ function Shell() {
   const mobile = useMobile();
   const { settings } = useSettings();
   const [palette, setPalette] = useState(false);
-  const [onboard, setOnboard] = useState(() => !settings.onboarded);
+  const skipTour = NATIVE || mobile;
+  const [onboard, setOnboard] = useState(() => !settings.onboarded && !skipTour);
   const immersive = route.name === 'scene';
   useEffect(() => {
     const on = e => {
@@ -266,6 +267,9 @@ function Shell() {
     return () => window.removeEventListener('parley:resume', resume);
   }, []);
   useEffect(() => { document.documentElement.dataset.mode = immersive ? 'stage' : 'paper'; }, [immersive]);
+  useEffect(() => {
+    if (skipTour) setOnboard(false);
+  }, [skipTour]);
   // Today's scene preview is an overlay on the Today page, so it shouldn't re-animate the page.
   const pageKey = SAME_PAGE.has(route.name) ? route.name : route.name + (route.arg || '');
   return (

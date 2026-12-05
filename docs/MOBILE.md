@@ -55,10 +55,35 @@ export ANDROID_HOME=~/Library/Android/sdk
 - **朗读**：配置了 AI 语音（DeepSeek、豆包、ElevenLabs 等）时和电脑版一样；否则用手机系统的英文语音。
 - **语音识别**：设置里配置了语音识别服务（如硅基流动 SenseVoice）时，录下整句再识别，能保留原话里的语法错误；否则用手机系统的识别器。国内很多手机没有 Google 语音服务，这种情况下请在“设置 → 语音”里配置语音识别服务。
 - 使用系统识别器时，它独占麦克风，这一句不会同时录音（回放和语速统计只在使用语音识别服务时有）。
+- 说完点中间的按钮会立即发送已经识别出的文字，不必等系统识别器结束。Android 常常先报告录音结束、随后才返回最终文字；1.1 起会等待这条最终结果，不会再提前重启识别器并误判为没听清。切到后台会停止录音和识别。
+- 第一次点麦克风时系统会请求录音权限；允许后当前这句会直接开始识别，不需要再点一次。使用语音识别服务时，停下后会先显示“正在识别”，转成文字后再发送。
+- 切到键盘、返回或切到后台会取消还没完成的识别请求，不会在后台一直等到超时；使用语音识别服务时，录音通过手机原生网络上传，不受网页跨域限制。
+- 如果点麦克风后识别器返回失败，通常是手机缺少 Google 语音服务或英文识别包，这不是应用内可以补齐的系统组件。应用会自动切到键盘，并在提示里给出“语音设置”；到“设置 → 语音 → 语音识别”选择硅基流动等第三方识别服务并填写 API key 后即可继续用语音。
+- 手机版不显示电脑上的分步新手引导，首次进入直接使用今日页；接入模型、个人情况和语音设置都在右上角“设置”里。
 
 ## 发布版本
 
-正式发布需要签名。在 `apps/mobile/android` 里按 Android 官方文档创建 keystore，并在 `app/build.gradle` 配置 `signingConfigs`，然后运行 `npm run apk:release -w @parley/mobile`。keystore 和密码不要提交到仓库。
+`npm run apk -w @parley/mobile` 生成可直接安装的调试包；`npm run apk:release -w @parley/mobile` 生成未签名的发布包。正式分发必须自己签名。
+
+第一次签名先生成 keystore（密码、别名和文件都要长期保存）：
+
+```sh
+cd apps/mobile/android
+keytool -genkeypair -v -keystore parley-release.jks \
+  -alias parley -keyalg RSA -keysize 2048 -validity 10000
+```
+
+给已经构建好的发布包签名：
+
+```sh
+SDK="$HOME/Library/Android/sdk/build-tools/36.0.0"
+"$SDK/zipalign" -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk /tmp/parley-aligned.apk
+"$SDK/apksigner" sign --ks parley-release.jks --ks-key-alias parley \
+  --out app/build/outputs/apk/release/app-release-signed.apk /tmp/parley-aligned.apk
+"$SDK/apksigner" verify --print-certs app/build/outputs/apk/release/app-release-signed.apk
+```
+
+也可以安装 Android Studio 后打开 `apps/mobile/android`，用 **Build → Generate Signed App Bundle / APK → APK** 向导生成。调试证书只能用于测试；换用正式证书时签名会变化，Android 不允许直接覆盖安装，需要先导出备份、卸载调试包、安装正式包，再恢复备份。keystore 和密码不要提交到仓库。
 
 ## 模拟器
 

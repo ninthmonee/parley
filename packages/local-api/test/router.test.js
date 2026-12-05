@@ -6,21 +6,55 @@ import { setClock } from '../src/core/time.js';
 import { nodeDriver, openNodeBytes } from '../src/db/node-driver.js';
 import { settleJob } from '../src/services/scenarios.js';
 
-async function boot() {
+async function boot({ http } = {}) {
   setClock(() => new Date('2026-12-02T10:00:00'));
   const { handle } = await startLocalApi({
-    driver: nodeDriver(':memory:'), storage: memoryStorage(), files: memoryFiles(), openBytes: openNodeBytes, log: { warn() {}, error: console.error, info() {} },
+    driver: nodeDriver(':memory:'), storage: memoryStorage(), files: memoryFiles(), http, openBytes: openNodeBytes, log: { warn() {}, error: console.error, info() {} },
   });
-  const call = async (method, path, body) => {
+  const raw = async (method, path, body, signal) => {
     const res = await handle(new Request('http://local' + path, {
-      method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
+      method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal,
     }));
     const type = res.headers.get('content-type') || '';
     const data = type.includes('json') ? await res.json() : await res.text();
     return { status: res.status, data };
   };
+  const call = (method, path, body) => raw(method, path, body);
+  call.raw = raw;
   return call;
 }
+
+test('cancelling speech recognition aborts the upstream request', async () => {
+  let markStarted;
+  const started = new Promise(resolve => { markStarted = resolve; });
+  const seen = {};
+  const call = await boot({
+    http: {
+      fetch: globalThis.fetch,
+      request(_url, { signal } = {}) {
+        seen.signal = signal;
+        markStarted();
+        return new Promise((resolve, reject) => {
+          signal?.addEventListener('abort', () => {
+            seen.aborted = true;
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          }, { once: true });
+        });
+      },
+    },
+  });
+  let r = await call('POST', '/api/settings', { asr_provider: 'siliconflow', asr_api_key: 'test-key' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+
+  const ctl = new AbortController();
+  const pending = call.raw('POST', '/api/asr', { audio_base64: 'MTIzNA==', mime: 'audio/webm' }, ctl.signal);
+  await started;
+  assert.ok(seen.signal instanceof AbortSignal);
+  ctl.abort();
+  r = await pending;
+  assert.equal(r.status, 499);
+  assert.equal(seen.aborted, true);
+});
 
 test('a whole practice day works end to end in demo mode', async () => {
   const call = await boot();

@@ -6,13 +6,6 @@ import { useSettings } from '../lib/settings.js';
 import { Button, useToast } from '@parley/ui';
 import { cx, go } from '../lib/util.jsx';
 
-export const LEVELS = [
-  { value: 'A2', label: 'A2 基础', description: '简单句为主' },
-  { value: 'B1', label: 'B1 进阶', description: '能应付日常交流' },
-  { value: 'B2', label: 'B2 流利', description: '正常语速、常见习语' },
-  { value: 'C1', label: 'C1 高阶', description: '和母语者无差别' },
-];
-
 const STEPS = [
   { key: 'welcome', route: '#today', target: null, icon: LuSparkles,
     title: '先带你走一遍', body: '接下来会在真实页面里指出要操作的地方，不挡住你。可以随时跳过，之后还能从设置里重新开始。' },

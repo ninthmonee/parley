@@ -59,6 +59,7 @@ try {
   await page.waitForSelector('.boot, [role="dialog"], .masthead', { timeout: 20000 });
   await new Promise(r => setTimeout(r, 800));
   await shot(page, 'first-run');
+  check('phone layout skips the desktop tour', !(await page.$('.tour-card')));
 
   let r = await api('/api/settings', { onboarded: true, listening_mode: 'off', profile: { name: 'Tian', job: 'software engineer' } });
   check('settings save', r.status === 200, String(r.status));

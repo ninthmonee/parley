@@ -144,7 +144,7 @@ route('POST', '/api/messages/{id}/speech', ({ params, body }) => {
   if (!('mime' in body)) data.mime = 'audio/webm';
   return speech.saveSpeech(pathInt(params.id, 'message_id'), data);
 }, { maxBody: 12_000_000 });
-route('POST', '/api/asr', ({ body }) => speech.transcribe(body), { maxBody: 12_000_000 });
+route('POST', '/api/asr', ({ body, request }) => speech.transcribe(body, { signal: request?.signal }), { maxBody: 12_000_000 });
 route('GET', '/api/recordings', () => speech.recordingsSummary());
 route('POST', '/api/recordings/clear', () => speech.clearRecordings());
 route('POST', '/api/speech/{id}/delete', ({ params }) => speech.deleteRecording(pathInt(params.id, 'speech_id')));
@@ -315,6 +315,7 @@ export async function handle(request) {
     const out = await r.handler({ params, query: url.searchParams, body, raw, request });
     return out instanceof Response ? out : json(out);
   } catch (err) {
+    if (request.signal?.aborted) return json({ error: '请求已取消' }, 499);
     return errorResponse(err);
   }
 }
